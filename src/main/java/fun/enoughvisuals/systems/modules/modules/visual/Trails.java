@@ -1,33 +1,31 @@
 package fun.enoughvisuals.systems.modules.modules.visual;
 
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.modules.Module;
 import fun.enoughvisuals.systems.modules.api.Category;
 import fun.enoughvisuals.systems.modules.api.Register;
-import fun.enoughvisuals.systems.modules.modules.client.CustomTheme;
 import fun.enoughvisuals.systems.modules.settings.BooleanSetting;
 import fun.enoughvisuals.systems.modules.settings.ColorSetting;
 import fun.enoughvisuals.systems.modules.settings.ModeSetting;
 import fun.enoughvisuals.systems.modules.settings.SliderSetting;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.BufferAllocator;
+import fun.enoughvisuals.utils.render.GlBridge;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.util.Identifier;
-import net.minecraft.util.TriState;
-import net.minecraft.util.Util;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.lwjgl.opengl.GL11;
 
-import java.awt.Color;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
-import java.util.function.Function;
 
 @Register(name = "Trails", id = "trails", description = "Красивый эффект сзади игрока при движении", category = Category.VISUAL)
 public class Trails extends Module {
@@ -62,26 +60,9 @@ public class Trails extends Module {
         }
     }
 
-    private static final Function<Identifier, RenderLayer> CUBIC_LAYER = Util.memoize(tex ->
-            RenderLayer.of("trails_cubic_" + tex,
-                    VertexFormats.POSITION_TEXTURE_COLOR,
-                    VertexFormat.DrawMode.QUADS,
-                    1536,
-                    false,
-                    true,
-                    RenderLayer.MultiPhaseParameters.builder()
-                            .texture(new RenderPhase.Texture(tex, TriState.FALSE, false))
-                            .program(RenderPhase.POSITION_TEXTURE_COLOR_PROGRAM)
-                            .transparency(RenderPhase.LIGHTNING_TRANSPARENCY)
-                            .cull(RenderPhase.DISABLE_CULLING)
-                            .depthTest(RenderPhase.LEQUAL_DEPTH_TEST)
-                            .writeMaskState(RenderPhase.COLOR_MASK)
-                            .build(false)));
-
     private final List<DashCubic> cubics = new ArrayList<>();
     private final List<DashCubic> filteredCache = new ArrayList<>();
     private final Random rng = new Random(1234567891L);
-    private final BufferAllocator allocator = new BufferAllocator(1 << 18);
 
     private final Vector3f renderRight = new Vector3f();
     private final Vector3f renderUp = new Vector3f();
@@ -185,27 +166,33 @@ public class Trails extends Module {
         if (module == null || mc.player == null || module.stateAnim < 0.05f) return;
         if (module.filteredCache.isEmpty()) return;
 
-        float ticks = context.tickCounter() != null ? context.tickCounter().getTickDelta(true) : 1.0f;
+        float ticks = mc.getRenderTickCounter().getTickProgress(true);
         float alphaPC = module.stateAnim;
         float lightPC = module.lightAnim;
         int fsz = module.filteredCache.size();
         long nowMs = System.currentTimeMillis();
 
-        MatrixStack matrix = context.matrixStack();
-        Vec3d cam = context.camera().getPos();
+        MatrixStack matrix = context.matrices();
+        net.minecraft.client.render.Camera camera = mc.gameRenderer.getCamera();
+        Vec3d cam = camera.getCameraPos();
         double camX = cam.x, camY = cam.y, camZ = cam.z;
 
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(module.allocator);
-
-        float fCamYaw = context.camera().getYaw();
-        float fCamPitch = context.camera().getPitch();
-        Quaternionf camRot = context.camera().getRotation();
+        float fCamYaw = camera.getYaw();
+        float fCamPitch = camera.getPitch();
+        Quaternionf camRot = camera.getRotation();
         camRot.transform(module.renderRight.set(1, 0, 0));
         camRot.transform(module.renderUp.set(0, 1, 0));
         module.bloomRotCache.identity()
                 .rotateY((float) Math.toRadians(-fCamYaw))
                 .rotateX((float) Math.toRadians(fCamPitch));
 
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ZERO);
+        GlStateManager._disableCull();
+        GlStateManager._enableDepthTest();
+        GlStateManager._depthMask(false);
+
+        Map<Identifier, GlBridge.Batch> byTexture = new LinkedHashMap<>();
         for (int i = 0; i < fsz; i++) {
             DashCubic cubic = module.filteredCache.get(i);
             Identifier tex = cubic.dashTexture.getCurrent(nowMs);
@@ -219,14 +206,18 @@ public class Trails extends Module {
                     cubic.getRenderZ(ticks) - camZ);
             module.applyBodyRotation(matrix, cubic.rotate, fCamYaw, fCamPitch);
             matrix.scale(-0.1f, -0.1f, 0.1f);
-            drawTexQuad(immediate.getBuffer(CUBIC_LAYER.apply(tex)),
+            GlBridge.Batch batch = byTexture.computeIfAbsent(tex, k -> GlBridge.Batch.posTexColor(GlBridge.MODE_QUADS));
+            drawTexQuad(batch,
                     matrix.peek().getPositionMatrix(),
                     -ext, -ext, ext, ext,
                     overCol(col, 0xFFFFFFFF, 0.4f), aPC);
             matrix.pop();
         }
+        for (Map.Entry<Identifier, GlBridge.Batch> entry : byTexture.entrySet()) {
+            entry.getValue().drawWorld(entry.getKey());
+        }
 
-        VertexConsumer bloomBuf = immediate.getBuffer(CUBIC_LAYER.apply(BLOOM_TEX));
+        GlBridge.Batch bloomBuf = GlBridge.Batch.posTexColor(GlBridge.MODE_QUADS);
         for (int i = 0; i < fsz; i++) {
             DashCubic cubic = module.filteredCache.get(i);
             float aPC = cubic.alphaAnim * alphaPC;
@@ -253,8 +244,12 @@ public class Trails extends Module {
             }
             matrix.pop();
         }
+        bloomBuf.drawWorld(BLOOM_TEX);
 
-        immediate.draw();
+        GlStateManager._depthMask(true);
+        GlStateManager._enableCull();
+        GlStateManager._disableBlend();
+        GlBridge.resetVanillaGlState();
     }
 
     private void applyBodyRotation(MatrixStack m, float[] rotate, float camYaw, float camPitch) {
@@ -267,7 +262,7 @@ public class Trails extends Module {
         }
     }
 
-    private static void drawTexQuad(VertexConsumer buf, Matrix4f mat,
+    private static void drawTexQuad(GlBridge.Batch buf, Matrix4f mat,
                                     float x1, float y1, float x2, float y2, int color, float alpha) {
         int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF,
                 b = color & 0xFF, a = (int) MathHelper.clamp(((color >> 24) & 0xFF) * alpha, 0, 255);
@@ -277,7 +272,7 @@ public class Trails extends Module {
         buf.vertex(mat, x1, y2, 0).texture(0, 0).color(r, g, b, a);
     }
 
-    private static void drawTexQuad(VertexConsumer buf, Matrix4f mat,
+    private static void drawTexQuad(GlBridge.Batch buf, Matrix4f mat,
                                     float x1, float y1, float x2, float y2, int color) {
         int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF,
                 b = color & 0xFF, a = (color >> 24) & 0xFF;
@@ -380,19 +375,19 @@ public class Trails extends Module {
             entityId = entity.getId();
             rMTime = rmTime;
             yaw = entity.getYaw();
-            prevYaw = entity.prevYaw;
+            prevYaw = entity.lastYaw;
 
-            double mx = -(entity.prevX - entity.getX());
-            double my = -(entity.prevY - entity.getY());
-            double mz = -(entity.prevZ - entity.getZ());
+            double mx = -(entity.lastX - entity.getX());
+            double my = -(entity.lastY - entity.getY());
+            double mz = -(entity.lastZ - entity.getZ());
             motionX = mx; motionY = my; motionZ = mz;
 
             float h = entity.getHeight();
             float swimDiv = entity.isSubmergedInWater() ? 2.4f : 1f;
-            posX = entity.prevX - mx * offsetPC + (-0.0875 + 0.175 * Math.random());
-            posY = entity.prevY - my * offsetPC
+            posX = entity.lastX - mx * offsetPC + (-0.0875 + 0.175 * Math.random());
+            posY = entity.lastY - my * offsetPC
                     + (h / swimDiv / 3.0 + h / swimDiv / 4.0 * Math.random() * 2.7);
-            posZ = entity.prevZ - mz * offsetPC + (-0.0875 + 0.175 * Math.random());
+            posZ = entity.lastZ - mz * offsetPC + (-0.0875 + 0.175 * Math.random());
             prevPosX = posX; prevPosY = posY; prevPosZ = posZ;
             motionX *= speed; motionY *= speed; motionZ *= speed;
         }

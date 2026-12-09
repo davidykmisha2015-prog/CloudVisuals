@@ -1,9 +1,10 @@
 package fun.enoughvisuals.utils.render;
 
+import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import org.joml.Matrix4f;
+import org.joml.Matrix3x2f;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
@@ -100,7 +101,7 @@ public class ShaderManager {
             int fbH = mc.getWindow().getFramebufferHeight();
             float scale = (float) mc.getWindow().getScaleFactor();
 
-            Matrix4f mat = ctx != null ? ctx.getMatrices().peek().getPositionMatrix() : new Matrix4f().identity();
+            Matrix3x2f mat = ctx != null ? ctx.getMatrices() : new Matrix3x2f();
 
             // Расширяем геометрию на pad для сглаживания краев
             float minX = x - pad; float minY = y - pad;
@@ -113,14 +114,14 @@ public class ShaderManager {
             float uvEndY = (v + vH + pad * (vH / h)) / tH;
 
             // Применяем ту же 2D матрицу напрямую, без четырёх временных Vector4f.
-            float p1x = mat.m00() * minX + mat.m10() * minY + mat.m30();
-            float p1y = mat.m01() * minX + mat.m11() * minY + mat.m31();
-            float p2x = mat.m00() * minX + mat.m10() * maxY + mat.m30();
-            float p2y = mat.m01() * minX + mat.m11() * maxY + mat.m31();
-            float p3x = mat.m00() * maxX + mat.m10() * maxY + mat.m30();
-            float p3y = mat.m01() * maxX + mat.m11() * maxY + mat.m31();
-            float p4x = mat.m00() * maxX + mat.m10() * minY + mat.m30();
-            float p4y = mat.m01() * maxX + mat.m11() * minY + mat.m31();
+            float p1x = mat.m00() * minX + mat.m10() * minY + mat.m20();
+            float p1y = mat.m01() * minX + mat.m11() * minY + mat.m21();
+            float p2x = mat.m00() * minX + mat.m10() * maxY + mat.m20();
+            float p2y = mat.m01() * minX + mat.m11() * maxY + mat.m21();
+            float p3x = mat.m00() * maxX + mat.m10() * maxY + mat.m20();
+            float p3y = mat.m01() * maxX + mat.m11() * maxY + mat.m21();
+            float p4x = mat.m00() * maxX + mat.m10() * minY + mat.m20();
+            float p4y = mat.m01() * maxX + mat.m11() * minY + mat.m21();
 
             // Переводим в экранные координаты (NDC)
             float ndcP1X = (p1x * scale / fbW) * 2f - 1f; float ndcP1Y = 1f - (p1y * scale / fbH) * 2f;
@@ -252,18 +253,21 @@ public class ShaderManager {
         if (program == null) return;
 
         RenderSystem.assertOnRenderThread();
+        GlBridge.flushGui();
+        GlBridge.bindMainFramebuffer();
 
         previousProgram = GL20.glGetInteger(GL20.GL_CURRENT_PROGRAM);
-        GL20.glUseProgram(program);
+        GlStateManager._glUseProgram(program);
         programActive = true;
     }
 
     public static void stopProgram() {
         if (!programActive) return;
 
-        GL20.glUseProgram(previousProgram);
+        GlStateManager._glUseProgram(previousProgram);
         previousProgram = 0;
         programActive = false;
+        GlBridge.resetVanillaGlState();
     }
 
     public static void drawQuad(String shaderName, DrawContext ctx, float x, float y, float w, float h, float pad) {
@@ -276,17 +280,17 @@ public class ShaderManager {
             int fbH = mc.getWindow().getFramebufferHeight();
             float scale = (float) mc.getWindow().getScaleFactor();
 
-            Matrix4f mat = ctx != null ? ctx.getMatrices().peek().getPositionMatrix() : new Matrix4f().identity();
+            Matrix3x2f mat = ctx != null ? ctx.getMatrices() : new Matrix3x2f();
             float x0 = x - pad, y0 = y - pad;
             float x1 = x + w + pad, y1 = y + h + pad;
-            float p1x = mat.m00() * x0 + mat.m10() * y0 + mat.m30();
-            float p1y = mat.m01() * x0 + mat.m11() * y0 + mat.m31();
-            float p2x = mat.m00() * x1 + mat.m10() * y0 + mat.m30();
-            float p2y = mat.m01() * x1 + mat.m11() * y0 + mat.m31();
-            float p3x = mat.m00() * x1 + mat.m10() * y1 + mat.m30();
-            float p3y = mat.m01() * x1 + mat.m11() * y1 + mat.m31();
-            float p4x = mat.m00() * x0 + mat.m10() * y1 + mat.m30();
-            float p4y = mat.m01() * x0 + mat.m11() * y1 + mat.m31();
+            float p1x = mat.m00() * x0 + mat.m10() * y0 + mat.m20();
+            float p1y = mat.m01() * x0 + mat.m11() * y0 + mat.m21();
+            float p2x = mat.m00() * x1 + mat.m10() * y0 + mat.m20();
+            float p2y = mat.m01() * x1 + mat.m11() * y0 + mat.m21();
+            float p3x = mat.m00() * x1 + mat.m10() * y1 + mat.m20();
+            float p3y = mat.m01() * x1 + mat.m11() * y1 + mat.m21();
+            float p4x = mat.m00() * x0 + mat.m10() * y1 + mat.m20();
+            float p4y = mat.m01() * x0 + mat.m11() * y1 + mat.m21();
 
             float minX = Math.min(Math.min(p1x, p2x), Math.min(p3x, p4x));
             float minY = Math.min(Math.min(p1y, p2y), Math.min(p3y, p4y));
@@ -371,7 +375,8 @@ public class ShaderManager {
             if (RenderSystem.isOnRenderThread()) {
                 init();
             } else {
-                RenderSystem.recordRenderCall(ShaderManager::init);
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc != null) mc.execute(ShaderManager::init);
                 return false;
             }
         }
@@ -384,7 +389,8 @@ public class ShaderManager {
 
     public static void cleanup() {
         if (!RenderSystem.isOnRenderThread()) {
-            RenderSystem.recordRenderCall(ShaderManager::cleanupInternal);
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (mc != null) mc.execute(ShaderManager::cleanupInternal);
         } else {
             cleanupInternal();
         }

@@ -1,15 +1,17 @@
 package fun.enoughvisuals.ui.mainmenu;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.system.ClientLanguage;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.texture.AbstractTexture;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.util.Identifier;
+import org.lwjgl.opengl.GL11;
 
 import java.io.InputStream;
 import java.net.URI;
@@ -135,9 +137,9 @@ public final class MenuBackgroundManager {
     private static void register(MinecraftClient client, Entry entry, NativeImage image) {
         try {
             Identifier id = Identifier.of("enough", "mainmenu/remote_" + entry.id().replace('-', '_'));
-            NativeImageBackedTexture backed = new NativeImageBackedTexture(image);
-            backed.setFilter(true, true);
+            NativeImageBackedTexture backed = new NativeImageBackedTexture(() -> "enough_bg_" + entry.id(), image);
             client.getTextureManager().registerTexture(id, backed);
+            applyLinearFilter(backed);
             textureWidth = image.getWidth();
             textureHeight = image.getHeight();
             texture = id;
@@ -207,7 +209,7 @@ public final class MenuBackgroundManager {
         Identifier background = texture;
         try {
             AbstractTexture loaded = client.getTextureManager().getTexture(background);
-            if (loaded != null) loaded.setFilter(true, true);
+            if (loaded != null) applyLinearFilter(loaded);
         } catch (Throwable ignored) {
         }
 
@@ -227,8 +229,6 @@ public final class MenuBackgroundManager {
             sourceX = (imageWidth - sourceWidth) * 0.5f;
         }
 
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
         drawBackgroundPass(context, background, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
                 imageWidth, imageHeight, 0f, 0f, 1f);
         drawBackgroundPass(context, background, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
@@ -247,9 +247,7 @@ public final class MenuBackgroundManager {
                 imageWidth, imageHeight, 0.35f, -0.35f, 0.035f);
         drawBackgroundPass(context, background, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
                 imageWidth, imageHeight, -0.35f, -0.35f, 0.035f);
-        context.draw();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-        RenderSystem.disableBlend();
+        GlBridge.flushGui();
         drawBackgroundDim(context, width, height);
     }
 
@@ -264,12 +262,21 @@ public final class MenuBackgroundManager {
     private static void drawBackgroundPass(DrawContext context, Identifier background, int width, int height,
                                            float sourceX, float sourceY, int sourceWidth, int sourceHeight,
                                            int imageWidth, int imageHeight, float offsetX, float offsetY, float alpha) {
-        RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
-        context.getMatrices().push();
-        context.getMatrices().translate(offsetX, offsetY, 0f);
-        context.drawTexture(RenderLayer::getGuiTextured, background, 0, 0, sourceX, sourceY,
-                width, height, sourceWidth, sourceHeight, imageWidth, imageHeight);
-        context.getMatrices().pop();
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate(offsetX, offsetY);
+        context.drawTexture(RenderPipelines.GUI_TEXTURED, background, 0, 0, sourceX, sourceY,
+                width, height, sourceWidth, sourceHeight, imageWidth, imageHeight,
+                RenderUtil.withAlpha(0xFFFFFFFF, alpha));
+        context.getMatrices().popMatrix();
+    }
+
+    private static void applyLinearFilter(AbstractTexture tex) {
+        int glId = GlBridge.textureGlId(tex);
+        if (glId == 0) return;
+        GlStateManager._bindTexture(glId);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        GlStateManager._bindTexture(0);
     }
 
     public static boolean isCached(MinecraftClient client, Entry entry) {

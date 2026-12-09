@@ -68,11 +68,11 @@ public final class ArmorHud extends HudElement {
     }
 
     private static void drawStack(DrawContext ctx, ItemStack stack, float x, float y, float scale) {
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(x, y, 30f);
-        ctx.getMatrices().scale(scale, scale, 1f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(x, y);
+        ctx.getMatrices().scale(scale, scale);
         ctx.drawItem(stack, 0, 0);
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 
     private static void drawDurability(DrawContext ctx, ItemStack stack, float x, float y,

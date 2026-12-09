@@ -1,11 +1,12 @@
 package fun.enoughvisuals.mixins.minecraft.client.gui.screen;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import fun.enoughvisuals.systems.modules.modules.client.CustomTheme;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
+import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.SplashOverlay;
-import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.client.texture.TextureManager;
@@ -22,7 +23,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.function.Function;
 
 @Mixin(SplashOverlay.class)
 public abstract class SplashOverlayMixin {
@@ -56,8 +56,7 @@ public abstract class SplashOverlayMixin {
                         glyph.setColorArgb(x, y, (alpha << 24) | 0x00FFFFFF);
                     }
                 }
-                NativeImageBackedTexture texture = new NativeImageBackedTexture(glyph);
-                texture.setFilter(true, false);
+                NativeImageBackedTexture texture = new NativeImageBackedTexture(() -> "enough/splash/logo_glyph", glyph);
                 textureManager.registerTexture(SPLASH_LOGO, texture);
             }
         } catch (IOException exception) {
@@ -67,31 +66,23 @@ public abstract class SplashOverlayMixin {
 
     @Redirect(
             method = "render",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;fill(Lnet/minecraft/client/render/RenderLayer;IIIII)V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;fill(IIIII)V")
     )
-    private void enoughvisuals$hideMojangBackground(DrawContext context, RenderLayer layer,
+    private void enoughvisuals$hideMojangBackground(DrawContext context,
                                                      int x1, int y1, int x2, int y2, int color) {
         // Drawn once at TAIL with the custom fade; suppress Mojang's red layer.
     }
 
     @Redirect(
             method = "render",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;drawTexture(Ljava/util/function/Function;Lnet/minecraft/util/Identifier;IIFFIIIIIII)V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;drawTexture(Lcom/mojang/blaze3d/pipeline/RenderPipeline;Lnet/minecraft/util/Identifier;IIFFIIIIIII)V")
     )
     private void enoughvisuals$hideMojangLogo(DrawContext context,
-                                               Function<Identifier, RenderLayer> layerFactory,
+                                               RenderPipeline pipeline,
                                                Identifier texture, int x, int y, float u, float v,
                                                int width, int height, int regionWidth, int regionHeight,
                                                int textureWidth, int textureHeight, int color) {
         // The original method draws both halves of the Mojang logo.
-    }
-
-    @Redirect(
-            method = "render",
-            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/GlStateManager;_clearColor(FFFF)V")
-    )
-    private void enoughvisuals$useDarkClear(float red, float green, float blue, float alpha) {
-        GlStateManager._clearColor(0.055f, 0.059f, 0.071f, 1.0f);
     }
 
     @Inject(method = "renderProgressBar", at = @At("HEAD"), cancellable = true)
@@ -126,7 +117,7 @@ public abstract class SplashOverlayMixin {
         if (alpha <= 0) return;
 
         context.fill(0, 0, width, height, enoughvisuals$withAlpha(BACKGROUND, alpha));
-        context.draw();
+        GlBridge.flushGui();
 
         float contentOutro = outroTime < 0.0f
                 ? 0.0f
@@ -142,7 +133,7 @@ public abstract class SplashOverlayMixin {
         int drawnY = Math.round(logoY);
         int accent = enoughvisuals$accent();
         int accentHead = RenderUtil.lighten(accent, 0.30f);
-        context.drawTexture(RenderLayer::getGuiTextured, SPLASH_LOGO,
+        context.drawTexture(RenderPipelines.GUI_TEXTURED, SPLASH_LOGO,
                 logoX, drawnY, 0.0f, 0.0f,
                 drawnSize, drawnSize, SPLASH_LOGO_SIZE, SPLASH_LOGO_SIZE,
                 SPLASH_LOGO_SIZE, SPLASH_LOGO_SIZE,
@@ -179,7 +170,7 @@ public abstract class SplashOverlayMixin {
                     Math.min(barHeight * 0.5f, fillWidth * 0.5f),
                     enoughvisuals$withAlpha(accent, contentAlpha));
         }
-        context.draw();
+        GlBridge.flushGui();
     }
 
     private static int enoughvisuals$withAlpha(int color, int alpha) {

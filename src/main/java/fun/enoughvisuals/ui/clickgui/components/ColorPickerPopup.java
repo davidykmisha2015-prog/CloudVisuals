@@ -1,20 +1,16 @@
 package fun.enoughvisuals.ui.clickgui.components;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.modules.settings.ColorSetting;
 import fun.enoughvisuals.systems.modules.modules.client.CustomTheme;
 import fun.enoughvisuals.ui.clickgui.MenuScreen;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
-import net.minecraft.client.gl.ShaderProgramKeys;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.BufferBuilder;
-import net.minecraft.client.render.BufferRenderer;
-import net.minecraft.client.render.Tessellator;
-import net.minecraft.client.render.VertexFormat;
-import net.minecraft.client.render.VertexFormats;
 import org.joml.Matrix4f;
+import org.lwjgl.opengl.GL11;
 
 import java.awt.Color;
 import java.util.Locale;
@@ -150,16 +146,16 @@ public final class ColorPickerPopup {
         float alpha = clamp(parentAlpha) * clamp(opacity);
         if (alpha <= 0.003f) return;
 
-        ctx.getMatrices().push();
+        ctx.getMatrices().pushMatrix();
         float centerX = panelX + panelW * 0.5f;
         float centerY = panelY + panelH * 0.5f;
-        ctx.getMatrices().translate(centerX, centerY, 0f);
-        ctx.getMatrices().scale(popupScale, popupScale, 1f);
-        ctx.getMatrices().translate(-centerX, -centerY, 0f);
+        ctx.getMatrices().translate(centerX, centerY);
+        ctx.getMatrices().scale(popupScale, popupScale);
+        ctx.getMatrices().translate(-centerX, -centerY);
 
         renderPanel(ctx, scale, alpha);
 
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 
     private void renderPanel(DrawContext ctx, float scale, float alpha) {
@@ -324,12 +320,11 @@ public final class ColorPickerPopup {
         int light = RenderUtil.withAlpha(0xC8C4D2, 0.82f * alpha);
         int dark = RenderUtil.withAlpha(0x666172, 0.82f * alpha);
 
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
-        Matrix4f matrix = ctx.getMatrices().peek().getPositionMatrix();
-        BufferBuilder buffer = Tessellator.getInstance()
-                .begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        Matrix4f matrix = GlBridge.matrix3x2To4f(ctx.getMatrices());
+        GlBridge.Batch buffer = GlBridge.Batch.posColor(GlBridge.Batch.MODE_QUADS);
 
         for (int row = 0; row < rows; row++) {
             float cellY = y + row * cell;
@@ -342,11 +337,11 @@ public final class ColorPickerPopup {
             }
         }
 
-        BufferRenderer.drawWithGlobalProgram(buffer.end());
-        RenderSystem.disableBlend();
+        buffer.drawGui();
+        GlStateManager._disableBlend();
     }
 
-    private static void checkerQuad(BufferBuilder buffer,
+    private static void checkerQuad(GlBridge.Batch buffer,
                                     Matrix4f matrix,
                                     float x,
                                     float y,
@@ -358,10 +353,10 @@ public final class ColorPickerPopup {
         float g = ((color >>> 8) & 0xFF) / 255f;
         float b = (color & 0xFF) / 255f;
 
-        buffer.vertex(matrix, x, y, 0f).color(r, g, b, a);
-        buffer.vertex(matrix, x, y + height, 0f).color(r, g, b, a);
-        buffer.vertex(matrix, x + width, y + height, 0f).color(r, g, b, a);
-        buffer.vertex(matrix, x + width, y, 0f).color(r, g, b, a);
+        buffer.vertex(matrix, x, y, 0f, r, g, b, a);
+        buffer.vertex(matrix, x, y + height, 0f, r, g, b, a);
+        buffer.vertex(matrix, x + width, y + height, 0f, r, g, b, a);
+        buffer.vertex(matrix, x + width, y, 0f, r, g, b, a);
     }
 
     public boolean mouseClicked(float mouseX, float mouseY, int button) {

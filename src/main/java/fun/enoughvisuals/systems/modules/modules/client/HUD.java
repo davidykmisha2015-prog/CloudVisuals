@@ -4,17 +4,50 @@ import fun.enoughvisuals.systems.hud.DragAndDrop;
 import fun.enoughvisuals.systems.hud.HudElement;
 import fun.enoughvisuals.systems.modules.Module;
 import fun.enoughvisuals.systems.modules.api.Category;
+import fun.enoughvisuals.systems.modules.api.ModuleManager;
 import fun.enoughvisuals.systems.modules.api.Register;
 import fun.enoughvisuals.systems.modules.settings.BooleanSetting;
+import fun.enoughvisuals.systems.modules.settings.ModeSetting;
+import fun.enoughvisuals.systems.modules.settings.SelectSetting;
 import fun.enoughvisuals.ui.hud.HotbarHud;
+import fun.enoughvisuals.ui.hud.WatermarkHud;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 @Register(name = "HUD", id = "hud", description = "Управляет элементами нового HUD", category = Category.CLIENT)
 public final class HUD extends Module {
+    public static final String MENU_WINDOW = "Window";
+    public static final String MENU_LISTS = "Lists";
+
     private final DragAndDrop hud = DragAndDrop.getInstance();
     private boolean syncing;
+    private boolean syncingWatermarkElements;
     private boolean hotbarLayoutReady;
 
+    public final ModeSetting menuStyle = add(new ModeSetting(
+            "Режим меню",
+            "menu_style",
+            "Стиль отображения ClickGUI",
+            MENU_WINDOW,
+            MENU_WINDOW,
+            MENU_LISTS
+    ));
     public final BooleanSetting watermark = addElementSetting("Ватермарка", "watermark", true);
+    public final SelectSetting watermarkElements = add(new SelectSetting(
+            "Элементы ватермарки",
+            "watermark_elements",
+            "Выберите, какие элементы показывать в ватермарке",
+            defaultWatermarkElements(),
+            WatermarkHud.ELEMENT_LOGO,
+            WatermarkHud.ELEMENT_USERNAME,
+            WatermarkHud.ELEMENT_SERVER,
+            WatermarkHud.ELEMENT_FPS,
+            WatermarkHud.ELEMENT_PING,
+            WatermarkHud.ELEMENT_COORDINATES,
+            WatermarkHud.ELEMENT_SPEED
+    ));
     public final BooleanSetting targetHud = addElementSetting("Таргет HUD", "targethud", false);
     public final BooleanSetting effects = addElementSetting("Эффекты", "effects", false);
     public final BooleanSetting binds = addElementSetting("Бинды", "binds", false);
@@ -25,6 +58,57 @@ public final class HUD extends Module {
     public final BooleanSetting inventory = addElementSetting("Инвентарь", "inventory", false);
     public final BooleanSetting customHotbar = addElementSetting(
             "Кастомный хотбар", "custom_hotbar", true);
+
+    public HUD() {
+        watermarkElements.visibleWhen(watermark::get);
+        watermarkElements.onChange((oldValue, newValue) -> {
+            if (!syncingWatermarkElements) {
+                syncWatermarkElementsToHud();
+            }
+        });
+    }
+
+    public static boolean isListsMenu() {
+        HUD hudModule = ModuleManager.getInstance().get(HUD.class);
+        return hudModule != null && MENU_LISTS.equalsIgnoreCase(hudModule.menuStyle.get());
+    }
+
+    public static Set<String> defaultWatermarkElements() {
+        return new LinkedHashSet<>(List.of(
+                WatermarkHud.ELEMENT_LOGO,
+                WatermarkHud.ELEMENT_USERNAME,
+                WatermarkHud.ELEMENT_SERVER,
+                WatermarkHud.ELEMENT_FPS,
+                WatermarkHud.ELEMENT_PING,
+                WatermarkHud.ELEMENT_COORDINATES,
+                WatermarkHud.ELEMENT_SPEED
+        ));
+    }
+
+    public void syncWatermarkElementsToHud() {
+        HudElement element = hud.getActiveElementByTypeId("watermark");
+        if (element instanceof WatermarkHud watermarkHud) {
+            watermarkHud.applyVisibleElements(watermarkElements.get());
+        }
+    }
+
+    public static void syncSingleWatermarkElement(String elementKey, boolean enabled) {
+        HUD hudModule = ModuleManager.getInstance().get(HUD.class);
+        if (hudModule == null) return;
+        hudModule.updateWatermarkElement(elementKey, enabled);
+    }
+
+    private void updateWatermarkElement(String elementKey, boolean enabled) {
+        Set<String> next = new LinkedHashSet<>(watermarkElements.get());
+        boolean changed = enabled ? next.add(elementKey) : next.remove(elementKey);
+        if (!changed) return;
+        syncingWatermarkElements = true;
+        try {
+            watermarkElements.set(next);
+        } finally {
+            syncingWatermarkElements = false;
+        }
+    }
 
     private BooleanSetting addElementSetting(String name, String id, boolean defaultValue) {
         BooleanSetting setting = add(new BooleanSetting(name, id, "Показывает элемент HUD", defaultValue));
@@ -143,7 +227,10 @@ public final class HUD extends Module {
             case "custom_hotbar" -> screenH - HotbarHud.BASE_HEIGHT - 2f;
             default -> 8f;
         };
-        hud.addElement(id, x, y);
+        HudElement added = hud.addElement(id, x, y);
+        if ("watermark".equals(id) && added instanceof WatermarkHud watermarkHud) {
+            watermarkHud.applyVisibleElements(watermarkElements.get());
+        }
     }
 
     private void removeIfActive(String id) {

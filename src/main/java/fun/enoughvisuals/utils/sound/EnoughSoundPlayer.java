@@ -28,6 +28,14 @@ public final class EnoughSoundPlayer {
         playCustom("ui.event", 0.95f, 1.0f);
     }
 
+    public static void playMarshrut() {
+        playCustom("ui.marshrut", 1.0f, 1.0f);
+    }
+
+    public static void playMarshrutRemoved() {
+        playCustom("ui.marshrut_removed", 1.0f, 1.0f);
+    }
+
     public static void playMenuOpen() {
         playCustom("ui.menu_open", 0.9f, 1.0f);
     }
@@ -53,13 +61,18 @@ public final class EnoughSoundPlayer {
 
     private static void playCustom(String soundPath, float volume, float pitch) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.getSoundManager() == null) return;
+        if (client == null) return;
+        if (!client.isOnThread()) {
+            client.execute(() -> playCustom(soundPath, volume, pitch));
+            return;
+        }
+        if (client.getSoundManager() == null) return;
 
         Identifier id = Identifier.of("enough", soundPath);
         SoundEvent event = SoundEvent.of(id);
         float v = Math.max(0.0f, Math.min(1.0f, volume));
         float p = Math.max(0.5f, Math.min(2.0f, pitch));
 
-        client.getSoundManager().play(PositionedSoundInstance.master(event, p, v));
+        client.getSoundManager().play(PositionedSoundInstance.ui(event, p, v));
     }
 }

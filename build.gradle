@@ -47,25 +47,6 @@ repositories {
 // multi-module coordinate currently has no published POM).
 def funtimeEventsSdk = "com.github.Rizzener:FunTimeEventsSDK:v1.0.5"
 def discordPresence = "com.github.CrashSystemZ:jDRPC:v1.0.0"
-def pulseCosmeticsRuntimeJar = file("libs/pulse-cosmetics-local-1.21.4.jar")
-def mcefRuntimeJar = file("libs/mcef.jar")
-def cosmeticRuntimeDir = file("cosmetic-build")
-def embeddedCosmeticJar = file(
-        "cosmetic-build/fabric/build/libs/cosmetic-0.1.5+1.21.4-fabric-mc.jar")
-
-if (!embeddedCosmeticJar.isFile()) {
-    // Loom checksums this jar while the project is still being configured, so on
-    // a clean checkout it must exist before any task (and buildEmbeddedCosmetic) runs.
-    def windows = System.getProperty("os.name").toLowerCase().contains("windows")
-    logger.lifecycle("Embedded cosmetic jar is missing, building it first...")
-    providers.exec {
-        workingDir cosmeticRuntimeDir
-        environment "JAVA_HOME", System.getProperty("java.home")
-        commandLine(windows
-                ? [new File(cosmeticRuntimeDir, "gradlew.bat").absolutePath, ":fabric:remapJar", "--no-daemon"]
-                : [new File(cosmeticRuntimeDir, "gradlew").absolutePath, ":fabric:remapJar", "--no-daemon"])
-    }.result.get()
-}
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
@@ -76,15 +57,6 @@ dependencies {
     include funtimeEventsSdk
     implementation discordPresence
     include discordPresence
-    modRuntimeOnly files(
-            "cosmetic-build/fabric/build/libs/cosmetic-0.1.5+1.21.4-fabric-mc.jar")
-    modRuntimeOnly files(pulseCosmeticsRuntimeJar)
-    compileOnly files(pulseCosmeticsRuntimeJar)
-    modRuntimeOnly files(mcefRuntimeJar)
-    compileOnly files(mcefRuntimeJar)
-    runtimeOnly "com.github.FiguraMC.luaj:luaj-core:3.0.8-figura"
-    runtimeOnly "com.github.FiguraMC.luaj:luaj-jse:3.0.8-figura"
-    runtimeOnly "com.neovisionaries:nv-websocket-client:2.14"
     // Minecraft ships JNA at runtime; it is only needed to compile the WinRT
     // availability probe and must not be bundled into the mod.
     compileOnly "net.java.dev.jna:jna-platform:5.15.0"
@@ -97,51 +69,9 @@ sourceSets.main.java.exclude "fun/wounsee/cosmetic/**"
 // Resource inputs are declared explicitly in processResources below.
 sourceSets.main.resources.setSrcDirs([])
 
-tasks.register("buildEmbeddedCosmetic", Exec) {
-    inputs.dir("src/main/java/fun/wounsee/cosmetic")
-    inputs.dir("cosmetic-build/common/src/main/resources")
-    inputs.dir("cosmetic-build/fabric/src/main/resources")
-    inputs.files(
-            "cosmetic-build/build.gradle",
-            "cosmetic-build/common/build.gradle",
-            "cosmetic-build/fabric/build.gradle",
-            "cosmetic-build/gradle.properties",
-            "cosmetic-build/settings.gradle")
-    outputs.file(embeddedCosmeticJar)
-    workingDir cosmeticRuntimeDir
-    // The nested gradlew.bat needs JAVA_HOME; org.gradle.java.home from
-    // gradle.properties is not inherited by forked processes.
-    environment "JAVA_HOME", System.getProperty("java.home")
-    commandLine new File(cosmeticRuntimeDir, "gradlew.bat"), ":fabric:remapJar", "--no-daemon"
-}
-
-tasks.named("buildEmbeddedCosmetic").configure {
-    // The nested Gradle build owns its own incremental state. Always let it
-    // inspect the shared cosmetic sources so an updated bridge cannot leave an
-    // older embedded jar beside freshly compiled EnoughVisuals classes.
-    outputs.upToDateWhen { false }
-}
-
-tasks.matching { it.name == "runClient" || it.name == "generateRemapClasspath" }.configureEach {
-    dependsOn tasks.named("buildEmbeddedCosmetic")
-}
-
 processResources {
-    dependsOn tasks.named("buildEmbeddedCosmetic")
     from("src/main/resources") {
         exclude "META-INF/jars/**"
-    }
-    from(embeddedCosmeticJar) {
-        into "META-INF/jars"
-        rename { "cosmetic.jar" }
-    }
-    from(pulseCosmeticsRuntimeJar) {
-        into "META-INF/jars"
-        rename { "pulse-cosmetics.jar" }
-    }
-    from(mcefRuntimeJar) {
-        into "META-INF/jars"
-        rename { "mcef.jar" }
     }
     inputs.property "version", project.version
     inputs.property "minecraft_version", project.minecraft_version
@@ -152,8 +82,8 @@ processResources {
         expand "version": project.version,
                 "minecraft_version": project.minecraft_version,
                 "loader_version": project.loader_version,
-                "mod_name": "EnoughVisuals",
-                "mod_description": "EnoughVisuals - ${project.minecraft_version}"
+                "mod_name": "CloudVisuals",
+                "mod_description": "CloudVisuals - ${project.minecraft_version}"
     }
 }
 

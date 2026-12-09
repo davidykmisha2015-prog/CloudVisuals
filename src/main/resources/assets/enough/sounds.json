@@ -47,6 +47,22 @@
       }
     ]
   },
+  "ui.marshrut": {
+    "sounds": [
+      {
+        "name": "enough:ui/marshrut",
+        "stream": false
+      }
+    ]
+  },
+  "ui.marshrut_removed": {
+    "sounds": [
+      {
+        "name": "enough:ui/marshrut_ydalen",
+        "stream": false
+      }
+    ]
+  },
   "ui.menu_open": {
     "sounds": [
       {

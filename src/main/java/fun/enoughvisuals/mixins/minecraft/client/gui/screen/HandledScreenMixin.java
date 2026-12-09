@@ -4,6 +4,7 @@ import fun.enoughvisuals.systems.modules.modules.utils.LockSlot;
 import fun.enoughvisuals.systems.modules.modules.visual.Cooldowns;
 import fun.enoughvisuals.systems.modules.modules.visual.MouseParticles;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.entity.player.PlayerInventory;
@@ -29,9 +30,9 @@ public abstract class HandledScreenMixin {
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
-    private void onMouseClicked(double mouseX, double mouseY, int button, CallbackInfoReturnable<Boolean> cir) {
+    private void onMouseClicked(Click click, boolean doubled, CallbackInfoReturnable<Boolean> cir) {
         LockSlot module = LockSlot.getInstance();
-        if (module != null && module.isEnabled() && button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
+        if (module != null && module.isEnabled() && click.button() == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
 
             // Получаем настоящий индекс
             int trueIndex = module.getTruePlayerSlotIndex(this.focusedSlot);
@@ -45,16 +46,13 @@ public abstract class HandledScreenMixin {
 
     // Рисуем красный оверлей на заблокированных слотах
     @Inject(method = "drawSlot", at = @At("TAIL"))
-    private void onDrawSlot(DrawContext context, Slot slot, CallbackInfo ci) {
+    private void onDrawSlot(DrawContext context, Slot slot, int mouseX, int mouseY, CallbackInfo ci) {
         LockSlot module = LockSlot.getInstance();
         boolean isLocked = false;
         if (module != null && module.isEnabled()) {
             int trueIndex = module.getTruePlayerSlotIndex(slot);
             if (trueIndex != -1 && module.isLocked(trueIndex)) {
-                context.getMatrices().push();
-                context.getMatrices().translate(0, 0, 300f); // Рисуем поверх предмета в креативе
                 context.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, 0x60FF0000);
-                context.getMatrices().pop();
                 isLocked = true;
             }
         }
@@ -66,10 +64,7 @@ public abstract class HandledScreenMixin {
                 if (healingHelper != null && healingHelper.isEnabled()) {
                     int color = healingHelper.colorForStack(stack);
                     if ((color & 0xFF000000) != 0) {
-                        context.getMatrices().push();
-                        context.getMatrices().translate(0, 0, 300f);
                         context.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, color);
-                        context.getMatrices().pop();
                     }
                 }
 
@@ -77,10 +72,7 @@ public abstract class HandledScreenMixin {
                 if (maceIndicator != null && maceIndicator.isEnabled()) {
                     int color = maceIndicator.colorForStack(stack);
                     if ((color & 0xFF000000) != 0) {
-                        context.getMatrices().push();
-                        context.getMatrices().translate(0, 0, 300f);
                         context.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, color);
-                        context.getMatrices().pop();
                     }
                 }
             }

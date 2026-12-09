@@ -99,8 +99,8 @@ public class Globals extends Module {
             if (mc == null || mc.getNetworkHandler() == null) return;
             for (net.minecraft.client.network.PlayerListEntry entry : mc.getNetworkHandler().getPlayerList()) {
                 if (entry == null || entry.getProfile() == null) continue;
-                String name = entry.getProfile().getName();
-                String uuid = entry.getProfile().getId().toString();
+                String name = entry.getProfile().name();
+                String uuid = entry.getProfile().id().toString();
                 if (!isEnoughUser(name) && !isEnoughUuid(uuid)) continue;
                 Text display = entry.getDisplayName();
                 rememberVisibleAlias(display == null ? name : display.getString(), name, uuid);

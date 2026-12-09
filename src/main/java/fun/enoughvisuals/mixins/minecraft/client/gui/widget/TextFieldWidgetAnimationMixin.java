@@ -7,7 +7,6 @@ import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.MathHelper;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -129,12 +128,12 @@ public abstract class TextFieldWidgetAnimationMixin {
         float scale = 0.1f + 0.9f * eased;
         int symbolColor = RenderUtil.withAlpha(color, RenderUtil.getAlpha(color) * (0.7f + 0.3f * Math.min(1f, eased)));
 
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(symbolX + symbolW * 0.5f, y + 4.5f, 0f);
-        ctx.getMatrices().multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-50f * (1f - Math.min(1f, eased))));
-        ctx.getMatrices().scale(scale, scale, 1f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(symbolX + symbolW * 0.5f, y + 4.5f);
+        ctx.getMatrices().rotate((float) Math.toRadians(-50f * (1f - Math.min(1f, eased))));
+        ctx.getMatrices().scale(scale, scale);
         ctx.drawTextWithShadow(textRenderer, symbol, (int) (-symbolW * 0.5f), -4, symbolColor);
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
 
         if (!suffix.isEmpty()) {
             ctx.drawTextWithShadow(textRenderer, suffix, symbolX + symbolW, y, color);
@@ -155,13 +154,13 @@ public abstract class TextFieldWidgetAnimationMixin {
         int symbolX = x + textRenderer.getWidth(prefix);
         float scale = 1f - 0.72f * eased;
 
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(symbolX + symbolW * 0.5f, y + 4.5f, 0f);
-        ctx.getMatrices().multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-50f * eased));
-        ctx.getMatrices().scale(scale, scale, 1f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(symbolX + symbolW * 0.5f, y + 4.5f);
+        ctx.getMatrices().rotate((float) Math.toRadians(-50f * eased));
+        ctx.getMatrices().scale(scale, scale);
         ctx.drawTextWithShadow(textRenderer, enough$removedChar, (int) (-symbolW * 0.5f), -4,
                 RenderUtil.withAlpha(color, RenderUtil.getAlpha(color) * (1f - eased)));
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 
     @Unique

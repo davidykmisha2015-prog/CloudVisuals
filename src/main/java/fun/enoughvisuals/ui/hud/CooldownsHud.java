@@ -1,6 +1,5 @@
 package fun.enoughvisuals.ui.hud;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import fun.enoughvisuals.mixins.accessors.ItemCooldownEntryAccessor;
 import fun.enoughvisuals.mixins.accessors.ItemCooldownManagerAccessor;
 import fun.enoughvisuals.systems.hud.HudDesign;
@@ -12,6 +11,7 @@ import fun.enoughvisuals.systems.modules.settings.SliderSetting;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
 import fun.enoughvisuals.utils.font.HudIcons;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.system.ClientLanguage;
 import net.minecraft.client.MinecraftClient;
@@ -139,19 +139,18 @@ public final class CooldownsHud extends HudElement {
                         HudDesign.accent(), FontWeight.MEDIUM);
             }
         }
-        ctx.draw();
+        GlBridge.flushGui();
         RenderUtil.disableScissor();
     }
 
     private static void drawItem(DrawContext ctx, ItemStack stack, float x, float y, float size, float alpha) {
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(x, y, 0f);
-        ctx.getMatrices().scale(size / 16f, size / 16f, 1f);
-        RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
+        if (alpha <= 0.05f) return;
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(x, y);
+        ctx.getMatrices().scale(size / 16f, size / 16f);
         ctx.drawItem(stack, 0, 0);
-        ctx.draw();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-        ctx.getMatrices().pop();
+        GlBridge.flushGui();
+        ctx.getMatrices().popMatrix();
     }
 
     private static List<CooldownLine> collectCooldowns(ItemCooldownManager manager, float tickDelta) {

@@ -1,6 +1,6 @@
 package fun.enoughvisuals.ui.clickgui;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.Info;
 import fun.enoughvisuals.systems.hud.HudElement;
 import fun.enoughvisuals.systems.modules.Module;
@@ -8,6 +8,8 @@ import fun.enoughvisuals.systems.modules.api.Category;
 import fun.enoughvisuals.systems.modules.api.ModuleManager;
 import fun.enoughvisuals.systems.modules.modules.client.CustomTheme;
 import fun.enoughvisuals.systems.modules.modules.client.GuiSize;
+import fun.enoughvisuals.systems.modules.modules.client.HUD;
+import fun.enoughvisuals.systems.modules.modules.visual.Blur;
 import fun.enoughvisuals.systems.modules.modules.visual.MouseParticles;
 import fun.enoughvisuals.systems.modules.settings.BindSetting;
 import fun.enoughvisuals.systems.modules.settings.ColorSetting;
@@ -18,6 +20,7 @@ import fun.enoughvisuals.ui.clickgui.components.ModuleCard;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
 import fun.enoughvisuals.utils.font.SolarIcons;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.render.ScreenScaleUtil;
 import fun.enoughvisuals.utils.render.StencilUtil;
@@ -26,10 +29,14 @@ import fun.enoughvisuals.utils.render.images.Draw;
 import fun.enoughvisuals.utils.sound.EnoughSoundPlayer;
 import fun.enoughvisuals.utils.system.BindKeyUtil;
 import fun.enoughvisuals.utils.system.ClientLanguage;
+import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.input.CharInput;
+import net.minecraft.client.input.KeyInput;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -82,6 +89,18 @@ public class MenuScreen extends Screen {
     private static final float NAV_TOOLS_Y = 139f;
     private static final float NAV_ROW_H = 25f;
     private static final float NAV_TOOL_ROW_H = 21f;
+    private static final float LIST_COL_W = 152f;
+    private static final float LIST_COL_GAP = 10f;
+    private static final float LIST_HEADER_H = 27f;
+    private static final float LIST_PAD = 5f;
+    private static final float LIST_ROW_GAP = 2.5f;
+    private static final float LIST_DOCK_H = 26f;
+    private static final float LIST_DOCK_SEARCH_W = 86f;
+    private static final float LIST_TOOL_PANEL_W = 412f;
+    private static final float LIST_TOOL_PANEL_MAX_H = 268f;
+    private static final Map<Category, ListColumnState> LIST_COLUMN_STATES = new LinkedHashMap<>();
+    private static float listToolOffsetX;
+    private static float listToolOffsetY;
     private static final long OPEN_MS = 320L;
     private static final long CLOSE_MS = 240L;
     private static final long CARD_STAGGER_MS = 34L;
@@ -146,13 +165,26 @@ public class MenuScreen extends Screen {
     private int pendingCategory = -1;
     private IntegratedToolPage.Type pendingTool;
     private boolean transientStateCaptured;
+    private final Map<Category, List<ModuleCard>> listCardCache = new LinkedHashMap<>();
+    private String cachedListQuery;
+    private boolean listsModeActive;
+    private Category draggingListColumn;
+    private boolean draggingListTool;
+    private float listDragOffsetX;
+    private float listDragOffsetY;
+    private float listToolPanelX;
+    private float listToolPanelY;
+    private float listToolPanelW;
+    private float listToolPanelH;
+    private float listToolCloseHover;
+    private final float[] dockToolHover = new float[8];
 
     public MenuScreen() {
         this(null);
     }
 
     public MenuScreen(IntegratedToolPage.Type initialTool) {
-        super(Text.literal("Enough Visuals"));
+        super(Text.literal(Info.DISPLAY_NAME));
         IntegratedToolPage.Type allowedInitial =
                 initialTool != null && isToolVisible(initialTool) ? initialTool : null;
         if (categories.length == 0 && allowedInitial == null) {
@@ -259,6 +291,12 @@ public class MenuScreen extends Screen {
         }
         rebuildCards(0, openTime + 55L);
         if (restored != null) restoreTransientState(restored);
+        listsModeActive = HUD.isListsMenu();
+        draggingListColumn = null;
+        Arrays.fill(dockToolHover, 0f);
+        ensureListColumns();
+        applyCardLayoutMode(listsModeActive);
+        invalidateListCardCache();
     }
 
     @Override
@@ -356,22 +394,21 @@ public class MenuScreen extends Screen {
         if (client == null || client.world == null) RenderUtil.beginFrame();
         StencilUtil.resetRenderState();
         syncTheme();
+        syncMenuStyle();
         updateLayout();
         int mx = Math.round(ScreenScaleUtil.screenToVirtual(mouseX));
         int my = Math.round(ScreenScaleUtil.screenToVirtual(mouseY));
 
-        GlassUtil.BLUR_OFFSET = CustomTheme.clickGuiBlurLevel();
-        if (CustomTheme.clickGuiBlurEnabled()) GlassUtil.beginFrame(); else GlassUtil.skipFrame();
-        RenderSystem.disableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        GlStateManager._disableDepthTest();
+        GlStateManager._depthMask(false);
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
         long now = System.currentTimeMillis();
         if (closing && now - closeStart >= CLOSE_MS + 35L) {
             StencilUtil.resetRenderState();
             if (client != null && client.currentScreen == this) client.setScreen(null);
-            RenderSystem.depthMask(true);
+            GlStateManager._depthMask(true);
             StencilUtil.resetRenderState();
             return;
         }
@@ -383,6 +420,23 @@ public class MenuScreen extends Screen {
         float alpha = geometry;
         float windowScale = 0.76f + 0.24f * geometry;
 
+        if (Blur.isActiveForClickGui() && client != null && client.getWindow() != null && alpha > 0.005f) {
+            float blurOffset = Math.max(0.25f, Blur.blurStrength() * alpha);
+            GlassUtil.drawScreenBackgroundBlur(context,
+                    client.getWindow().getScaledWidth(),
+                    client.getWindow().getScaledHeight(),
+                    blurOffset,
+                    Blur.dimAlpha() * alpha,
+                    alpha);
+            GlStateManager._disableDepthTest();
+            GlStateManager._depthMask(false);
+            GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                    GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        } else {
+            GlassUtil.BLUR_OFFSET = CustomTheme.clickGuiBlurLevel();
+            if (CustomTheme.clickGuiBlurEnabled()) GlassUtil.beginFrame(); else GlassUtil.skipFrame();
+        }
+
         float frame = RenderUtil.getFrameDelta();
         scrollOffset = RenderUtil.animate(scrollOffset, scrollTarget, 0.30f, frame);
         navIndicator = RenderUtil.animate(navIndicator, navTargetBaseY(), 0.25f, frame);
@@ -391,22 +445,26 @@ public class MenuScreen extends Screen {
         scrollbarAlpha = RenderUtil.animate(scrollbarAlpha, scrolling || maxScroll > 0.5f ? 1f : 0f, 0.18f, frame);
         hoverDescription = null;
 
-        context.getMatrices().push();
-        context.getMatrices().scale(fixedScreenScale, fixedScreenScale, 1f);
+        context.getMatrices().pushMatrix();
+        context.getMatrices().scale(fixedScreenScale, fixedScreenScale);
         float previousScissorScale = HudElement.setActiveScissorScale(fixedScreenScale);
-        float centerX = windowX + windowW * 0.5f;
-        float centerY = windowY + windowH * 0.5f;
+        float centerX = isListsView() ? virtualW * 0.5f : windowX + windowW * 0.5f;
+        float centerY = isListsView() ? virtualH * 0.5f : windowY + windowH * 0.5f;
         try {
             float[] previousScissorTransform = StencilUtil.setLocalScissorTransform(windowScale, centerX, centerY);
             try {
-                context.getMatrices().push();
+                context.getMatrices().pushMatrix();
                 try {
-                    context.getMatrices().translate(centerX, centerY, 0f);
-                    context.getMatrices().scale(windowScale, windowScale, 1f);
-                    context.getMatrices().translate(-centerX, -centerY, 0f);
-                    renderWindow(context, mx, my, alpha, now);
+                    context.getMatrices().translate(centerX, centerY);
+                    context.getMatrices().scale(windowScale, windowScale);
+                    context.getMatrices().translate(-centerX, -centerY);
+                    if (isListsView()) {
+                        renderListsView(context, mx, my, alpha, now);
+                    } else {
+                        renderWindow(context, mx, my, alpha, now);
+                    }
                 } finally {
-                    context.getMatrices().pop();
+                    context.getMatrices().popMatrix();
                 }
             } finally {
                 StencilUtil.restoreLocalScissorTransform(previousScissorTransform);
@@ -419,10 +477,10 @@ public class MenuScreen extends Screen {
             }
         } finally {
             HudElement.setActiveScissorScale(previousScissorScale);
-            context.getMatrices().pop();
+            context.getMatrices().popMatrix();
         }
 
-        RenderSystem.depthMask(true);
+        GlStateManager._depthMask(true);
         StencilUtil.resetRenderState();
         MouseParticles.renderScreen(context, mouseX, mouseY, delta);
     }
@@ -432,7 +490,6 @@ public class MenuScreen extends Screen {
                 RenderUtil.withAlpha(0x050309, 0.50f * alpha));
         GlassUtil.drawGlassPanel(context, windowX, windowY, windowW, windowH, WINDOW_RADIUS * scale,
                 WINDOW_BG & 0x00FFFFFF, PANEL_TINT_ALPHA * alpha, alpha * alpha);
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
         renderSidebar(context, mx, my, alpha, now);
         renderHeader(context, mx, my, alpha, now);
         updateContentTransition(now);
@@ -447,10 +504,10 @@ public class MenuScreen extends Screen {
             transitionAlpha = RenderUtil.easeOutCubic(p);
             transitionOffset = (1f - RenderUtil.easeOutQuart(p)) * 11f * scale * contentTransitionDirection;
         }
-        context.getMatrices().push();
-        context.getMatrices().translate(transitionOffset, 0f, 0f);
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate(transitionOffset, 0f);
         renderContent(context, mx, my, alpha * transitionAlpha, now);
-        context.getMatrices().pop();
+        context.getMatrices().popMatrix();
     }
 
     private void renderSidebar(DrawContext context, int mx, int my, float alpha, long now) {
@@ -619,7 +676,7 @@ public class MenuScreen extends Screen {
         float colW = colWidth();
         float[] colY = {0f, 0f};
 
-        context.draw();
+        GlBridge.flushGui();
         StencilUtil.enableScissor(x - 2f * scale, y - 3f * scale, w + 4f * scale, h + 6f * scale);
         for (ModuleCard card : cards) {
             int column = card.column;
@@ -634,7 +691,7 @@ public class MenuScreen extends Screen {
             }
             card.render(context, scale, mx, my, alpha, now);
         }
-        context.draw();
+        GlBridge.flushGui();
         StencilUtil.disableScissor();
 
         float tallest = Math.max(colY[0], colY[1]);
@@ -676,14 +733,15 @@ public class MenuScreen extends Screen {
         String draw = shownDescription;
         float size = 6.7f * scale;
         float tw = CustomFontRenderer.getTextWidth(draw, size, FontWeight.REGULAR);
-        float pw = Math.min(windowW - 40f * scale, tw + 20f * scale);
+        float pw = Math.min((isListsView() ? virtualW : windowW) - 40f * scale, tw + 20f * scale);
         float ph = 16f * scale;
-        float px = windowX + (windowW - pw) * 0.5f;
+        float px = isListsView() ? (virtualW - pw) * 0.5f : windowX + (windowW - pw) * 0.5f;
         float eased = RenderUtil.easeOutCubic(descriptionAnimation);
-        float py = windowY + windowH + 7f * scale + (1f - eased) * 8f * scale;
+        float py = isListsView()
+                ? listDockY() - ph - 6f * scale + (1f - eased) * 8f * scale
+                : windowY + windowH + 7f * scale + (1f - eased) * 8f * scale;
         float a = alpha * eased;
         GlassUtil.drawGlassPanel(context, px, py, pw, ph, ph * 0.5f, WINDOW_BG & 0xFFFFFF, 0.88f * a, a * a);
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
         draw = CustomFontRenderer.trimToWidth(draw, pw - 12f * scale, size, FontWeight.REGULAR);
         CustomFontRenderer.drawCenteredText(context, draw, px + pw * 0.5f, py + (ph - size) * 0.5f,
                 size, RenderUtil.withAlpha(TEXT_WHITE, a), FontWeight.REGULAR);
@@ -911,7 +969,8 @@ public class MenuScreen extends Screen {
     }
 
     @Override
-    public boolean keyPressed(int key, int scanCode, int modifiers) {
+    public boolean keyPressed(KeyInput input) {
+        int key = input.key();
         if (bindingModule != null) {
             bindingModule.setKeyBind(isUnbindKey(key) ? BindKeyUtil.NONE : key);
             bindingModule = null;
@@ -924,7 +983,7 @@ public class MenuScreen extends Screen {
             EnoughSoundPlayer.playScroll();
             return true;
         }
-        if (hasControlDown() && key == GLFW.GLFW_KEY_F) {
+        if (input.hasCtrlOrCmd() && key == GLFW.GLFW_KEY_F) {
             searchActive = true;
             return true;
         }
@@ -958,14 +1017,22 @@ public class MenuScreen extends Screen {
         if (activeTool != null && toolPage.keyPressed(key)) return true;
         if (focusedCard != null && focusedCard.keyPressed(key)) return true;
         if (key == GLFW.GLFW_KEY_ESCAPE) {
+            if (listsModeActive && activeTool != null) {
+                activeTool = null;
+                searchQuery = "";
+                searchActive = false;
+                EnoughSoundPlayer.playScroll();
+                return true;
+            }
             startClosing();
             return true;
         }
-        return super.keyPressed(key, scanCode, modifiers);
+        return super.keyPressed(input);
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(CharInput input) {
+        char chr = (char) input.codepoint();
         if (searchActive) {
             if (!Character.isISOControl(chr) && searchQuery.length() < 40) {
                 typedCharIndex = searchQuery.length();
@@ -979,11 +1046,14 @@ public class MenuScreen extends Screen {
         if (!canInteract()) return true;
         if (activeTool != null && toolPage.charTyped(chr)) return true;
         if (focusedCard != null && focusedCard.charTyped(chr)) return true;
-        return super.charTyped(chr, modifiers);
+        return super.charTyped(input);
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(Click click, boolean doubled) {
+        double mouseX = click.x();
+        double mouseY = click.y();
+        int button = click.button();
         float mx = ScreenScaleUtil.screenToVirtual(mouseX);
         float my = ScreenScaleUtil.screenToVirtual(mouseY);
         if (bindingModule != null) {
@@ -1007,6 +1077,10 @@ public class MenuScreen extends Screen {
             if (picker.mouseClicked(mx, my, button)) return true;
             picker.close();
             if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) return true;
+        }
+
+        if (isListsView()) {
+            return mouseClickedLists(mx, my, button);
         }
 
         float sw = SIDEBAR_W * scale;
@@ -1063,32 +1137,58 @@ public class MenuScreen extends Screen {
             setFocusedCard(null);
             toolPage.clearFocus();
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(click, doubled);
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        float mx = ScreenScaleUtil.screenToVirtual(mouseX);
-        float my = ScreenScaleUtil.screenToVirtual(mouseY);
+    public boolean mouseReleased(Click click) {
+        float mx = ScreenScaleUtil.screenToVirtual(click.x());
+        float my = ScreenScaleUtil.screenToVirtual(click.y());
+        int button = click.button();
         if (picker != null) picker.mouseReleased();
+        draggingListColumn = null;
+        draggingListTool = false;
         if (dragCard != null) {
             dragCard.mouseReleased(mx, my, button, scale);
             dragCard = null;
         }
         if (activeTool != null && toolPage.mouseReleased(button)) return true;
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(click);
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
+    public boolean mouseDragged(Click click, double deltaX, double deltaY) {
         if (!canInteract()) return true;
-        float mx = ScreenScaleUtil.screenToVirtual(mouseX);
-        float my = ScreenScaleUtil.screenToVirtual(mouseY);
+        float mx = ScreenScaleUtil.screenToVirtual(click.x());
+        float my = ScreenScaleUtil.screenToVirtual(click.y());
+        int button = click.button();
         if (picker != null && !picker.isClosing() && picker.mouseDragged(mx, my)) return true;
+        if (draggingListTool && isListsView() && activeTool != null) {
+            float defaultX = (virtualW - listToolPanelW) * 0.5f;
+            float defaultY = Math.max(16f * scale, (listDockY() - listToolPanelH) * 0.5f);
+            float targetX = Math.max(8f * scale, Math.min(virtualW - listToolPanelW - 8f * scale, mx - listDragOffsetX));
+            float targetY = Math.max(8f * scale, Math.min(listDockY() - LIST_HEADER_H * scale - 8f * scale, my - listDragOffsetY));
+            listToolOffsetX = (targetX - defaultX) / Math.max(0.01f, scale);
+            listToolOffsetY = (targetY - defaultY) / Math.max(0.01f, scale);
+            return true;
+        }
+        if (draggingListColumn != null && isListsView()) {
+            ListColumnState state = LIST_COLUMN_STATES.get(draggingListColumn);
+            if (state != null) {
+                int colIdx = indexOf(draggingListColumn);
+                float baseX = defaultListColX(colIdx);
+                float baseY = defaultListColY();
+                float targetX = Math.max(8f * scale, Math.min(virtualW - LIST_COL_W * scale - 8f * scale, mx - listDragOffsetX));
+                float targetY = Math.max(8f * scale, Math.min(listDockY() - LIST_HEADER_H * scale - 8f * scale, my - listDragOffsetY));
+                state.offsetX = (targetX - baseX) / Math.max(0.01f, scale);
+                state.offsetY = (targetY - baseY) / Math.max(0.01f, scale);
+            }
+            return true;
+        }
         if (dragCard != null && dragCard.mouseDragged(mx, my, scale)) return true;
         if (activeTool != null && toolPage.mouseDragged(mx, my, button,
                 (float) deltaX / fixedScreenScale, (float) deltaY / fixedScreenScale)) return true;
-        return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+        return super.mouseDragged(click, deltaX, deltaY);
     }
 
     @Override
@@ -1096,6 +1196,9 @@ public class MenuScreen extends Screen {
         if (!canInteract()) return true;
         float mx = ScreenScaleUtil.screenToVirtual(mouseX);
         float my = ScreenScaleUtil.screenToVirtual(mouseY);
+        if (isListsView()) {
+            return mouseScrolledLists(mx, my, verticalAmount);
+        }
         if (hit(mx, my, contentX() - 2f * scale, contentY() - 3f * scale,
                 contentW() + 4f * scale, contentH() + 6f * scale)) {
             if (activeTool != null) return toolPage.mouseScrolled(mx, my, verticalAmount);
@@ -1113,6 +1216,574 @@ public class MenuScreen extends Screen {
         int count = 0;
         for (Module module : cardCache.keySet()) if (module.getCategory() == category) count++;
         return count;
+    }
+
+    private boolean isListsView() {
+        return listsModeActive;
+    }
+
+    private void syncMenuStyle() {
+        boolean wantLists = HUD.isListsMenu();
+        if (wantLists == listsModeActive) return;
+        listsModeActive = wantLists;
+        draggingListColumn = null;
+        draggingListTool = false;
+        if (picker != null) picker.close();
+        ensureListColumns();
+        applyCardLayoutMode(wantLists);
+        if (wantLists) {
+            long past = System.currentTimeMillis() - 5000L;
+            for (ModuleCard card : cardCache.values()) {
+                card.beginIntro(past, 0);
+            }
+        } else {
+            rebuildCards(0, System.currentTimeMillis() - 5000L);
+        }
+    }
+
+    private void ensureListColumns() {
+        for (Category category : categories) {
+            LIST_COLUMN_STATES.computeIfAbsent(category, c -> new ListColumnState());
+        }
+    }
+
+    private void applyCardLayoutMode(boolean compact) {
+        for (ModuleCard card : cardCache.values()) {
+            card.setCompactListMode(compact);
+        }
+    }
+
+    private void invalidateListCardCache() {
+        cachedListQuery = null;
+        listCardCache.clear();
+    }
+
+    private List<ModuleCard> listCardsFor(Category category) {
+        String query = searchQuery.trim().toLowerCase(Locale.ROOT);
+        if (!query.equals(cachedListQuery)) {
+            cachedListQuery = query;
+            listCardCache.clear();
+            for (Category c : categories) {
+                listCardCache.put(c, new ArrayList<>());
+            }
+            for (Map.Entry<Module, ModuleCard> entry : cardCache.entrySet()) {
+                Module module = entry.getKey();
+                if (!query.isEmpty()
+                        && !module.getName().toLowerCase(Locale.ROOT).contains(query)
+                        && !module.getDescription().toLowerCase(Locale.ROOT).contains(query)) {
+                    continue;
+                }
+                List<ModuleCard> bucket = listCardCache.get(module.getCategory());
+                if (bucket != null) bucket.add(entry.getValue());
+            }
+        }
+        List<ModuleCard> cached = listCardCache.get(category);
+        return cached != null ? cached : List.of();
+    }
+
+    private float defaultListColX(int index) {
+        float colW = LIST_COL_W * scale;
+        float gap = LIST_COL_GAP * scale;
+        float totalW = categories.length * colW + Math.max(0, categories.length - 1) * gap;
+        return (virtualW - totalW) * 0.5f + index * (colW + gap);
+    }
+
+    private float defaultListColY() {
+        return 22f * scale;
+    }
+
+    private float listColX(int index, ListColumnState state) {
+        float raw = defaultListColX(index) + state.offsetX * scale;
+        return Math.max(8f * scale, Math.min(virtualW - LIST_COL_W * scale - 8f * scale, raw));
+    }
+
+    private float listColY(ListColumnState state) {
+        float raw = defaultListColY() + state.offsetY * scale;
+        return Math.max(8f * scale, Math.min(listDockY() - LIST_HEADER_H * scale - 8f * scale, raw));
+    }
+
+    private float listDockY() {
+        return virtualH - LIST_DOCK_H * scale - 12f * scale;
+    }
+
+    private boolean listDockShowLabels() {
+        return computeListDockWidth(true) <= virtualW - 20f * scale;
+    }
+
+    private float listDockTabWidth(IntegratedToolPage.Type tool, boolean withLabels) {
+        if (!withLabels) return 18f * scale;
+        float textW = CustomFontRenderer.getTextWidth(tool.title(), 6.0f * scale, FontWeight.SEMIBOLD);
+        return textW + 22f * scale;
+    }
+
+    private float computeListDockWidth(boolean withLabels) {
+        List<IntegratedToolPage.Type> tools = visibleTools();
+        float tabsW = 0f;
+        float gap = 3.5f * scale;
+        for (int i = 0; i < tools.size(); i++) {
+            tabsW += listDockTabWidth(tools.get(i), withLabels);
+            if (i + 1 < tools.size()) tabsW += gap;
+        }
+        return (30f + LIST_DOCK_SEARCH_W + 15f) * scale + tabsW + 8f * scale;
+    }
+
+    private float listDockW() {
+        return computeListDockWidth(listDockShowLabels());
+    }
+
+    private void renderListsView(DrawContext context, int mx, int my, float alpha, long now) {
+        if (activeTool != null) {
+            renderListsToolPanel(context, mx, my, alpha);
+            renderListsDock(context, mx, my, alpha, now);
+            return;
+        }
+
+        float frame = RenderUtil.getFrameDelta();
+        float colW = LIST_COL_W * scale;
+        float headerH = LIST_HEADER_H * scale;
+        float pad = LIST_PAD * scale;
+        float rowGap = LIST_ROW_GAP * scale;
+        float radius = 9.5f * scale;
+
+        for (int i = 0; i < categories.length; i++) {
+            Category category = categories[i];
+            ListColumnState state = LIST_COLUMN_STATES.computeIfAbsent(category, c -> new ListColumnState());
+            List<ModuleCard> colCards = listCardsFor(category);
+
+            state.collapseAnim = RenderUtil.animate(state.collapseAnim, state.collapsed ? 0f : 1f, 0.24f, frame);
+            state.scrollOffset = RenderUtil.animate(state.scrollOffset, state.scrollTarget, 0.30f, frame);
+
+            float colX = listColX(i, state);
+            float colY = listColY(state);
+            float maxBodyH = Math.max(60f * scale, listDockY() - colY - headerH - 12f * scale);
+
+            float contentH = pad;
+            int enabledCount = 0;
+            for (ModuleCard card : colCards) {
+                if (card.getModule().isEnabled()) enabledCount++;
+                contentH += card.currentHeight(scale) + rowGap;
+            }
+            contentH = Math.max(28f * scale, contentH - rowGap + pad);
+            float fullBodyH = Math.min(maxBodyH, contentH);
+            float bodyH = fullBodyH * state.collapseAnim;
+            float totalH = headerH + bodyH;
+
+            state.lastX = colX;
+            state.lastY = colY;
+            state.lastBodyH = bodyH;
+            state.maxScroll = Math.max(0f, contentH - fullBodyH);
+            state.scrollTarget = Math.max(-state.maxScroll, Math.min(0f, state.scrollTarget));
+
+            RenderUtil.drawShadow(context, colX, colY, colW, totalH, radius, 12f * scale,
+                    RenderUtil.withAlpha(0x050309, 0.44f * alpha));
+            GlassUtil.drawGlassPanel(context, colX, colY, colW, totalH, radius,
+                    WINDOW_BG & 0x00FFFFFF, PANEL_TINT_ALPHA * alpha, alpha * alpha);
+            RenderUtil.drawRoundedOutline(context, colX + 0.4f * scale, colY + 0.4f * scale,
+                    colW - 0.8f * scale, totalH - 0.8f * scale, Math.max(2f, radius - 0.4f * scale),
+                    0.65f * scale, RenderUtil.withAlpha(0xFFFFFF, 0.065f * alpha));
+
+            // Column Header
+            String icon = switch (category) {
+                case VISUAL -> ICON_VISUAL;
+                case UTILS -> ICON_UTILS;
+                case CLIENT -> ICON_CLIENT;
+            };
+            float iconSize = 10.5f * scale;
+            CustomFontRenderer.drawCenteredText(context, icon, colX + 14.5f * scale,
+                    centeredTextY(colY, headerH, iconSize, FontWeight.SOLAR_ICONS), iconSize,
+                    RenderUtil.withAlpha(ACCENT_LIGHT, alpha), FontWeight.SOLAR_ICONS);
+            float titleSize = 7.4f * scale;
+            CustomFontRenderer.drawText(context, category.getDisplayName(), colX + 25.5f * scale,
+                    centeredTextY(colY, headerH, titleSize, FontWeight.SEMIBOLD), titleSize,
+                    RenderUtil.withAlpha(TEXT_WHITE, alpha), FontWeight.SEMIBOLD);
+
+            String countText = enabledCount + "/" + colCards.size();
+            float countSize = 5.4f * scale;
+            float countW = CustomFontRenderer.getTextWidth(countText, countSize, FontWeight.SEMIBOLD);
+            float chipW = countW + 8f * scale;
+            float chipH = 11.5f * scale;
+            float chipX = colX + colW - chipW - 8f * scale;
+            float chipY = colY + (headerH - chipH) * 0.5f;
+            RenderUtil.drawRoundedRect(context, chipX, chipY, chipW, chipH, chipH * 0.5f,
+                    RenderUtil.withAlpha(enabledCount > 0 ? ACCENT : CHIP_BG, alpha * (enabledCount > 0 ? 0.22f : 0.72f)));
+            CustomFontRenderer.drawCenteredText(context, countText, chipX + chipW * 0.5f,
+                    centeredTextY(chipY, chipH, countSize, FontWeight.SEMIBOLD), countSize,
+                    RenderUtil.withAlpha(enabledCount > 0 ? ACCENT_LIGHT : TEXT_DIM, alpha), FontWeight.SEMIBOLD);
+
+            if (bodyH > 2f * scale) {
+                float bodyY = colY + headerH;
+                RenderUtil.drawRect(context, colX + 8f * scale, bodyY - 0.5f, colW - 16f * scale, 0.5f,
+                        RenderUtil.withAlpha(0xFFFFFF, 0.06f * alpha * state.collapseAnim));
+
+                GlBridge.flushGui();
+                StencilUtil.enableScissor(colX + 1.5f * scale, bodyY, colW - 3f * scale, bodyH);
+                float cursorY = bodyY + pad + state.scrollOffset;
+                float itemW = colW - pad * 2f;
+                for (ModuleCard card : colCards) {
+                    float cardH = card.currentHeight(scale);
+                    card.setPosition(colX + pad, cursorY, itemW);
+                    if (cursorY + cardH < bodyY - 18f * scale || cursorY > bodyY + bodyH + 18f * scale) {
+                        card.tickOffscreen();
+                    } else {
+                        card.render(context, scale, mx, my, alpha * state.collapseAnim, now);
+                    }
+                    cursorY += cardH + rowGap;
+                }
+                if (colCards.isEmpty()) {
+                    CustomFontRenderer.drawCenteredText(context,
+                            ClientLanguage.text("ui.nothing_found", "Ничего не найдено"),
+                            colX + colW * 0.5f, bodyY + bodyH * 0.5f - 3.5f * scale, 6.2f * scale,
+                            RenderUtil.withAlpha(TEXT_DIM, 0.80f * alpha), FontWeight.REGULAR);
+                }
+                GlBridge.flushGui();
+                StencilUtil.disableScissor();
+
+                if (state.maxScroll > 0.5f) {
+                    float thumbH = Math.max(16f * scale, bodyH * bodyH / (bodyH + state.maxScroll));
+                    float thumbY = bodyY + (-state.scrollOffset / state.maxScroll) * (bodyH - thumbH);
+                    RenderUtil.drawRoundedRect(context, colX + colW - 3.4f * scale, thumbY,
+                            1.8f * scale, thumbH, 0.9f * scale,
+                            RenderUtil.withAlpha(ACCENT, 0.42f * alpha * state.collapseAnim));
+                }
+            }
+        }
+
+        renderListsDock(context, mx, my, alpha, now);
+    }
+
+    private void renderListsToolPanel(DrawContext context, int mx, int my, float alpha) {
+        float headerH = LIST_HEADER_H * scale;
+        float pad = 8f * scale;
+        float radius = 9.5f * scale;
+        float panelW = Math.min(virtualW - 24f * scale, LIST_TOOL_PANEL_W * scale);
+        float maxH = Math.max(120f * scale, listDockY() - 28f * scale);
+        float panelH = Math.min(maxH, LIST_TOOL_PANEL_MAX_H * scale);
+        float defaultX = (virtualW - panelW) * 0.5f;
+        float defaultY = Math.max(16f * scale, (listDockY() - panelH) * 0.5f);
+        float panelX = Math.max(8f * scale, Math.min(virtualW - panelW - 8f * scale, defaultX + listToolOffsetX * scale));
+        float panelY = Math.max(8f * scale, Math.min(listDockY() - headerH - 8f * scale, defaultY + listToolOffsetY * scale));
+
+        listToolPanelX = panelX;
+        listToolPanelY = panelY;
+        listToolPanelW = panelW;
+        listToolPanelH = panelH;
+
+        RenderUtil.drawShadow(context, panelX, panelY, panelW, panelH, radius, 13f * scale,
+                RenderUtil.withAlpha(0x050309, 0.48f * alpha));
+        GlassUtil.drawGlassPanel(context, panelX, panelY, panelW, panelH, radius,
+                WINDOW_BG & 0x00FFFFFF, PANEL_TINT_ALPHA * alpha, alpha * alpha);
+        RenderUtil.drawRoundedOutline(context, panelX + 0.4f * scale, panelY + 0.4f * scale,
+                panelW - 0.8f * scale, panelH - 0.8f * scale, Math.max(2f, radius - 0.4f * scale),
+                0.65f * scale, RenderUtil.withAlpha(0xFFFFFF, 0.065f * alpha));
+
+        // Lists-style header bar
+        float iconSize = 10.5f * scale;
+        CustomFontRenderer.drawCenteredText(context, activeTool.icon(), panelX + 14.5f * scale,
+                centeredTextY(panelY, headerH, iconSize, activeTool.iconWeight()), iconSize,
+                RenderUtil.withAlpha(ACCENT_LIGHT, alpha), activeTool.iconWeight());
+        float titleSize = 7.5f * scale;
+        CustomFontRenderer.drawText(context, activeTool.title(), panelX + 25.5f * scale,
+                centeredTextY(panelY, headerH, titleSize, FontWeight.SEMIBOLD), titleSize,
+                RenderUtil.withAlpha(TEXT_WHITE, alpha), FontWeight.SEMIBOLD);
+
+        // Close / back to Lists pill button on right of header
+        String backLabel = ClientLanguage.text("ui.back", "Назад");
+        float backTextSize = 5.6f * scale;
+        float closeW = CustomFontRenderer.getTextWidth(backLabel, backTextSize, FontWeight.SEMIBOLD) + 12f * scale;
+        float closeH = 14f * scale;
+        float closeX = panelX + panelW - closeW - 7f * scale;
+        float closeY = panelY + (headerH - closeH) * 0.5f;
+        boolean closeHover = hit(mx, my, closeX, closeY, closeW, closeH);
+        listToolCloseHover = RenderUtil.animate(listToolCloseHover, closeHover ? 1f : 0f, 0.28f, RenderUtil.getFrameDelta());
+        RenderUtil.drawRoundedRect(context, closeX, closeY, closeW, closeH, closeH * 0.5f,
+                RenderUtil.withAlpha(RenderUtil.lerpColor(CHIP_BG, ACCENT, 0.30f * listToolCloseHover), alpha * 0.86f));
+        CustomFontRenderer.drawCenteredText(context, backLabel, closeX + closeW * 0.5f,
+                centeredTextY(closeY, closeH, backTextSize, FontWeight.SEMIBOLD), backTextSize,
+                RenderUtil.withAlpha(RenderUtil.lerpColor(TEXT_GRAY, TEXT_WHITE, listToolCloseHover), alpha), FontWeight.SEMIBOLD);
+
+        float bodyY = panelY + headerH;
+        RenderUtil.drawRect(context, panelX + 8f * scale, bodyY - 0.5f, panelW - 16f * scale, 0.5f,
+                RenderUtil.withAlpha(0xFFFFFF, 0.06f * alpha));
+
+        float innerX = panelX + pad;
+        float innerY = bodyY + pad * 0.7f;
+        float innerW = panelW - pad * 2f;
+        float innerH = Math.max(20f * scale, panelH - headerH - pad * 1.4f);
+        toolPage.render(context, innerX, innerY, innerW, innerH, scale, mx, my, alpha, searchQuery);
+    }
+
+    private void renderListsDock(DrawContext context, int mx, int my, float alpha, long now) {
+        boolean showLabels = listDockShowLabels();
+        float dockW = computeListDockWidth(showLabels);
+        float dockH = LIST_DOCK_H * scale;
+        float dockX = (virtualW - dockW) * 0.5f;
+        float dockY = listDockY();
+        float radius = dockH * 0.5f;
+
+        RenderUtil.drawShadow(context, dockX, dockY, dockW, dockH, radius, 10f * scale,
+                RenderUtil.withAlpha(0x050309, 0.45f * alpha));
+        GlassUtil.drawGlassPanel(context, dockX, dockY, dockW, dockH, radius,
+                WINDOW_BG & 0x00FFFFFF, PANEL_TINT_ALPHA * alpha, alpha * alpha);
+        RenderUtil.drawRoundedOutline(context, dockX + 0.4f * scale, dockY + 0.4f * scale,
+                dockW - 0.8f * scale, dockH - 0.8f * scale, Math.max(2f, radius - 0.4f * scale),
+                0.65f * scale, RenderUtil.withAlpha(0xFFFFFF, 0.065f * alpha));
+
+        // Cloud logo (click to return to module lists / reset positions)
+        float logoSize = 9.5f * scale;
+        float logoX = dockX + 10.5f * scale;
+        float logoY = dockY + (dockH - logoSize) * 0.5f;
+        CustomFontRenderer.drawText(context, LOGO_GLYPH, logoX, logoY, logoSize,
+                RenderUtil.withAlpha(ACCENT_LIGHT, alpha), FontWeight.LOGO);
+
+        // Search input
+        float fieldX = dockX + 28f * scale;
+        float fieldW = LIST_DOCK_SEARCH_W * scale;
+        float fieldH = 17f * scale;
+        float fieldY = dockY + (dockH - fieldH) * 0.5f;
+        boolean searchHovered = hit(mx, my, fieldX, fieldY, fieldW, fieldH);
+        float focus = Math.max(searchFocus, searchHovered ? 0.35f : 0f);
+        RenderUtil.drawRoundedRect(context, fieldX, fieldY, fieldW, fieldH, fieldH * 0.5f,
+                RenderUtil.withAlpha(INSET_BG, (0.82f + 0.12f * focus) * alpha));
+        float searchIconSize = 8.4f * scale;
+        CustomFontRenderer.drawCenteredText(context, ICON_SEARCH, fieldX + 11.5f * scale,
+                centeredTextY(fieldY, fieldH, searchIconSize, FontWeight.SOLAR_ICONS), searchIconSize,
+                RenderUtil.withAlpha(searchActive ? ACCENT_LIGHT : TEXT_DIM, 0.88f * alpha), FontWeight.SOLAR_ICONS);
+        float textX = fieldX + 21f * scale;
+        float searchTextSize = 6.3f * scale;
+        float textY = centeredTextY(fieldY, fieldH, searchTextSize, FontWeight.SEMIBOLD);
+        if (searchQuery.isEmpty()) {
+            CustomFontRenderer.drawText(context, ClientLanguage.text("ui.search", "Поиск..."),
+                    textX, textY, searchTextSize, RenderUtil.withAlpha(TEXT_DIM, 0.84f * alpha), FontWeight.SEMIBOLD);
+        } else {
+            String visible = CustomFontRenderer.trimToWidth(searchQuery, fieldW - 28f * scale, searchTextSize, FontWeight.SEMIBOLD);
+            RenderUtil.drawAnimatedInputText(context, visible, textX, textY, searchTextSize,
+                    RenderUtil.withAlpha(TEXT_WHITE, alpha), FontWeight.SEMIBOLD, typedCharIndex, typedCharStartMs);
+        }
+        if (searchActive && (now / 500L) % 2L == 0L) {
+            float caret = Math.min(fieldX + fieldW - 7f * scale,
+                    textX + CustomFontRenderer.getTextWidth(searchQuery, searchTextSize, FontWeight.SEMIBOLD) + 1f);
+            RenderUtil.drawRect(context, caret, fieldY + 4.5f * scale, 0.7f, fieldH - 9f * scale,
+                    RenderUtil.withAlpha(TEXT_WHITE, 0.9f * alpha));
+        }
+
+        // Divider
+        float divX = fieldX + fieldW + 7f * scale;
+        RenderUtil.drawRect(context, divX, dockY + 6f * scale, 0.6f, dockH - 12f * scale,
+                RenderUtil.withAlpha(0xFFFFFF, 0.08f * alpha));
+
+        // Secondary menu tabs in Lists pill style
+        List<IntegratedToolPage.Type> tools = visibleTools();
+        float btnH = 18f * scale;
+        float btnGap = 3.5f * scale;
+        float cursorX = divX + 6.5f * scale;
+        float btnY = dockY + (dockH - btnH) * 0.5f;
+        float frame = RenderUtil.getFrameDelta();
+        for (int i = 0; i < tools.size(); i++) {
+            IntegratedToolPage.Type tool = tools.get(i);
+            float btnW = listDockTabWidth(tool, showLabels);
+            boolean active = activeTool == tool;
+            boolean hovered = hit(mx, my, cursorX, btnY, btnW, btnH);
+            dockToolHover[i] = RenderUtil.animate(dockToolHover[i], (hovered || active) ? 1f : 0f, 0.28f, frame);
+            float emphasis = Math.max(dockToolHover[i], active ? 1f : 0f);
+            if (emphasis > 0.02f) {
+                RenderUtil.drawRoundedRect(context, cursorX, btnY, btnW, btnH, btnH * 0.5f,
+                        RenderUtil.withAlpha(ACCENT, (active ? 0.22f : 0.12f) * emphasis * alpha));
+            }
+            float iconSize = 9.2f * scale;
+            int iconColor = RenderUtil.lerpColor(RenderUtil.withAlpha(TEXT_DIM, 0.88f * alpha),
+                    RenderUtil.withAlpha(ACCENT_LIGHT, alpha), emphasis);
+            if (showLabels) {
+                CustomFontRenderer.drawCenteredText(context, tool.icon(), cursorX + 10.0f * scale,
+                        centeredTextY(btnY, btnH, iconSize, tool.iconWeight()), iconSize,
+                        iconColor, tool.iconWeight());
+                float labelSize = 6.0f * scale;
+                int labelColor = RenderUtil.lerpColor(RenderUtil.withAlpha(TEXT_GRAY, 0.88f * alpha),
+                        RenderUtil.withAlpha(TEXT_WHITE, alpha), emphasis);
+                CustomFontRenderer.drawText(context, tool.title(), cursorX + 16.5f * scale,
+                        centeredTextY(btnY, btnH, labelSize, FontWeight.SEMIBOLD), labelSize,
+                        labelColor, FontWeight.SEMIBOLD);
+            } else {
+                CustomFontRenderer.drawCenteredText(context, tool.icon(), cursorX + btnW * 0.5f,
+                        centeredTextY(btnY, btnH, iconSize, tool.iconWeight()), iconSize,
+                        iconColor, tool.iconWeight());
+                if (hovered) hoverDescription(tool.title());
+            }
+            cursorX += btnW + btnGap;
+        }
+    }
+
+    private boolean mouseClickedLists(float mx, float my, int button) {
+        // 1. Bottom dock clicks (always active in Lists mode)
+        boolean showLabels = listDockShowLabels();
+        float dockW = computeListDockWidth(showLabels);
+        float dockH = LIST_DOCK_H * scale;
+        float dockX = (virtualW - dockW) * 0.5f;
+        float dockY = listDockY();
+        if (hit(mx, my, dockX, dockY, dockW, dockH)) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && hit(mx, my, dockX + 4f * scale, dockY, 22f * scale, dockH)) {
+                if (activeTool != null) {
+                    activeTool = null;
+                    searchActive = false;
+                } else {
+                    for (ListColumnState state : LIST_COLUMN_STATES.values()) {
+                        state.offsetX = 0f;
+                        state.offsetY = 0f;
+                        state.collapsed = false;
+                    }
+                    listToolOffsetX = 0f;
+                    listToolOffsetY = 0f;
+                }
+                EnoughSoundPlayer.playScroll();
+                return true;
+            }
+            float fieldX = dockX + 28f * scale;
+            float fieldW = LIST_DOCK_SEARCH_W * scale;
+            float fieldH = 17f * scale;
+            float fieldY = dockY + (dockH - fieldH) * 0.5f;
+            if (hit(mx, my, fieldX, fieldY, fieldW, fieldH)) {
+                searchActive = true;
+                setFocusedCard(null);
+                toolPage.clearFocus();
+                return true;
+            }
+            List<IntegratedToolPage.Type> tools = visibleTools();
+            float divX = fieldX + fieldW + 7f * scale;
+            float btnH = 18f * scale;
+            float btnGap = 3.5f * scale;
+            float cursorX = divX + 6.5f * scale;
+            float btnY = dockY + (dockH - btnH) * 0.5f;
+            for (int i = 0; i < tools.size(); i++) {
+                IntegratedToolPage.Type tool = tools.get(i);
+                float btnW = listDockTabWidth(tool, showLabels);
+                if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && hit(mx, my, cursorX, btnY, btnW, btnH)) {
+                    searchActive = false;
+                    if (activeTool == tool) {
+                        activeTool = null;
+                    } else {
+                        closeCards();
+                        activeTool = tool;
+                        toolPage.activate(activeTool);
+                    }
+                    EnoughSoundPlayer.playScroll();
+                    return true;
+                }
+                cursorX += btnW + btnGap;
+            }
+            return true;
+        }
+
+        // 2. Active secondary menu panel in Lists style
+        if (activeTool != null) {
+            float headerH = LIST_HEADER_H * scale;
+            if (hit(mx, my, listToolPanelX, listToolPanelY, listToolPanelW, headerH)) {
+                searchActive = false;
+                String backLabel = ClientLanguage.text("ui.back", "Назад");
+                float closeW = CustomFontRenderer.getTextWidth(backLabel, 5.6f * scale, FontWeight.SEMIBOLD) + 12f * scale;
+                float closeH = 14f * scale;
+                float closeX = listToolPanelX + listToolPanelW - closeW - 7f * scale;
+                float closeY = listToolPanelY + (headerH - closeH) * 0.5f;
+                if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT
+                        || (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && hit(mx, my, closeX, closeY, closeW, closeH))) {
+                    activeTool = null;
+                    EnoughSoundPlayer.playScroll();
+                } else if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                    draggingListTool = true;
+                    listDragOffsetX = mx - listToolPanelX;
+                    listDragOffsetY = my - listToolPanelY;
+                }
+                return true;
+            }
+            if (hit(mx, my, listToolPanelX, listToolPanelY + headerH, listToolPanelW, listToolPanelH - headerH)) {
+                searchActive = false;
+                return toolPage.mouseClicked(mx, my, button);
+            }
+            searchActive = false;
+            toolPage.clearFocus();
+            return true;
+        }
+
+        // 3. Category list columns (top-most drawn last -> iterate backwards)
+        float colW = LIST_COL_W * scale;
+        float headerH = LIST_HEADER_H * scale;
+        for (int i = categories.length - 1; i >= 0; i--) {
+            Category category = categories[i];
+            ListColumnState state = LIST_COLUMN_STATES.get(category);
+            if (state == null) continue;
+            float colX = state.lastX;
+            float colY = state.lastY;
+            if (hit(mx, my, colX, colY, colW, headerH)) {
+                searchActive = false;
+                if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+                    state.collapsed = !state.collapsed;
+                    EnoughSoundPlayer.playScroll();
+                } else if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                    draggingListColumn = category;
+                    listDragOffsetX = mx - colX;
+                    listDragOffsetY = my - colY;
+                }
+                return true;
+            }
+            float bodyY = colY + headerH;
+            if (!state.collapsed && state.lastBodyH > 2f * scale
+                    && hit(mx, my, colX, bodyY, colW, state.lastBodyH)) {
+                searchActive = false;
+                for (ModuleCard card : listCardsFor(category)) {
+                    if (card.contains(mx, my, scale)) {
+                        setFocusedCard(card);
+                        if (card.mouseClicked(mx, my, button, scale)) dragCard = card;
+                        return true;
+                    }
+                }
+                setFocusedCard(null);
+                return true;
+            }
+        }
+
+        searchActive = false;
+        setFocusedCard(null);
+        return false;
+    }
+
+    private boolean mouseScrolledLists(float mx, float my, double verticalAmount) {
+        if (activeTool != null) {
+            if (hit(mx, my, listToolPanelX, listToolPanelY + LIST_HEADER_H * scale,
+                    listToolPanelW, listToolPanelH - LIST_HEADER_H * scale)) {
+                return toolPage.mouseScrolled(mx, my, verticalAmount);
+            }
+            return false;
+        }
+        float colW = LIST_COL_W * scale;
+        float headerH = LIST_HEADER_H * scale;
+        for (int i = categories.length - 1; i >= 0; i--) {
+            Category category = categories[i];
+            ListColumnState state = LIST_COLUMN_STATES.get(category);
+            if (state == null || state.collapsed || state.lastBodyH <= 2f * scale) continue;
+            float bodyY = state.lastY + headerH;
+            if (hit(mx, my, state.lastX, bodyY, colW, state.lastBodyH)) {
+                for (ModuleCard card : listCardsFor(category)) {
+                    if (card.contains(mx, my, scale) && card.mouseScrolled(mx, my, verticalAmount, scale)) {
+                        return true;
+                    }
+                }
+                state.scrollTarget += (float) verticalAmount * 22f * scale;
+                state.scrollTarget = Math.max(-state.maxScroll, Math.min(0f, state.scrollTarget));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final class ListColumnState {
+        float offsetX;
+        float offsetY;
+        boolean collapsed;
+        float collapseAnim = 1f;
+        float scrollOffset;
+        float scrollTarget;
+        float maxScroll;
+        float lastX;
+        float lastY;
+        float lastBodyH;
     }
 
     private static boolean isUnbindKey(int key) {

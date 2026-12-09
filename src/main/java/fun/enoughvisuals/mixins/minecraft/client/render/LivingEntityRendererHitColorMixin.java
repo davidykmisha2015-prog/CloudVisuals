@@ -3,12 +3,15 @@ package fun.enoughvisuals.mixins.minecraft.client.render;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import fun.enoughvisuals.systems.modules.modules.visual.HitColor;
+import net.minecraft.client.model.Model;
 import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.RenderLayers;
+import net.minecraft.client.render.command.ModelCommandRenderer;
+import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.LivingEntityRenderer;
-import net.minecraft.client.render.entity.model.EntityModel;
 import net.minecraft.client.render.entity.state.LivingEntityRenderState;
+import net.minecraft.client.render.state.CameraRenderState;
+import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Identifier;
 import org.spongepowered.asm.mixin.Mixin;
@@ -26,42 +29,42 @@ public class LivingEntityRendererHitColorMixin {
     @Unique
     private boolean enough$hitColorHurt = false;
 
-    @Unique
-    private VertexConsumerProvider enough$hitColorVcp = null;
-
     @Inject(
-            method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
+            method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V",
             at = @At("HEAD")
     )
-    private void enough$hitColorCaptureState(LivingEntityRenderState state, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
+    private void enough$hitColorCaptureState(LivingEntityRenderState state, MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState cameraState, CallbackInfo ci) {
         enough$hitColorHurt = state.hurt;
-        enough$hitColorVcp = vertexConsumers;
         HitColor.setEntityHurt(state.hurt);
     }
 
     @Inject(
-            method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
+            method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V",
             at = @At("RETURN")
     )
-    private void enough$hitColorClearState(LivingEntityRenderState state, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
+    private void enough$hitColorClearState(LivingEntityRenderState state, MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState cameraState, CallbackInfo ci) {
         enough$hitColorHurt = false;
-        enough$hitColorVcp = null;
         HitColor.setEntityHurt(false);
     }
 
     @WrapOperation(
-            method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
+            method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/entity/model/EntityModel;render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumer;III)V"
+                    target = "Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;submitModel(Lnet/minecraft/client/model/Model;Ljava/lang/Object;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/RenderLayer;IIILnet/minecraft/client/texture/Sprite;ILnet/minecraft/client/render/command/ModelCommandRenderer$CrumblingOverlayCommand;)V"
             )
     )
-    private void enough$hitColorWrapModelRender(EntityModel<?> model, MatrixStack matrices, VertexConsumer vertexConsumer, int light, int overlay, int color, Operation<Void> original) {
+    private <S> void enough$hitColorWrapModelRender(
+            OrderedRenderCommandQueue queue, Model<? super S> model, S state, MatrixStack matrices,
+            RenderLayer renderLayer, int light, int overlay, int tintedColor,
+            Sprite sprite, int outlineColor, ModelCommandRenderer.CrumblingOverlayCommand crumblingOverlay,
+            Operation<Void> original
+    ) {
         HitColor module = HitColor.active();
-        if (module != null && module.shouldColorBody() && enough$hitColorHurt && enough$hitColorVcp != null) {
-            vertexConsumer = enough$hitColorVcp.getBuffer(RenderLayer.getEntityCutoutNoCull(WHITE_TEXTURE));
-            color = module.getHitColor();
+        if (module != null && module.shouldColorBody() && enough$hitColorHurt) {
+            renderLayer = RenderLayers.entityCutoutNoCull(WHITE_TEXTURE);
+            tintedColor = module.getHitColor();
         }
-        original.call(model, matrices, vertexConsumer, light, overlay, color);
+        original.call(queue, model, state, matrices, renderLayer, light, overlay, tintedColor, sprite, outlineColor, crumblingOverlay);
     }
 }

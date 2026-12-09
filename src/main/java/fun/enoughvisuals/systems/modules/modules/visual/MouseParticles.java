@@ -1,18 +1,19 @@
 package fun.enoughvisuals.systems.modules.modules.visual;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.modules.Module;
 import fun.enoughvisuals.systems.modules.api.Category;
 import fun.enoughvisuals.systems.modules.api.Register;
 import fun.enoughvisuals.systems.modules.settings.ModeSetting;
 import fun.enoughvisuals.systems.modules.settings.SliderSetting;
-import net.minecraft.client.gl.ShaderProgramKeys;
+import fun.enoughvisuals.utils.render.GlBridge;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.util.Window;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
-import org.joml.Quaternionf;
+import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -248,8 +249,15 @@ public class MouseParticles extends Module {
     private void drawParticles(DrawContext ctx) {
         if (particles.isEmpty()) return;
 
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(0.0f, 0.0f, 900.0f);
+        GlBridge.flushGui();
+        GlBridge.bindMainFramebuffer();
+        Matrix4f proj = GlBridge.guiProjectionMatrix();
+
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GlStateManager._disableDepthTest();
+
+        ctx.getMatrices().pushMatrix();
 
         for (MouseParticle particle : particles) {
             float lifeRatio = MathHelper.clamp(particle.life / particle.maxLife, 0.0f, 1.0f);
@@ -257,15 +265,20 @@ public class MouseParticles extends Module {
             if (alpha <= 0.004f) continue;
 
             float sizeNow = particle.size * (0.72f + (1.0f - lifeRatio) * 0.42f);
-            drawTintedImage(ctx, BLOOM_TEXTURE, particle.x, particle.y, sizeNow * 1.85f, particle.color, alpha * 0.36f, particle.rotation * 0.35f);
-            drawTintedImage(ctx, particle.texture, particle.x, particle.y, sizeNow, particle.color, alpha, particle.rotation);
+            drawTintedImage(ctx, proj, BLOOM_TEXTURE, particle.x, particle.y, sizeNow * 1.85f, particle.color, alpha * 0.36f, particle.rotation * 0.35f);
+            drawTintedImage(ctx, proj, particle.texture, particle.x, particle.y, sizeNow, particle.color, alpha, particle.rotation);
         }
 
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
+        GlStateManager._enableDepthTest();
+        GlStateManager._disableBlend();
     }
 
-    private void drawTintedImage(DrawContext ctx, Identifier texture, float centerX, float centerY, float drawSize, int argbColor, float alpha, float rotationDeg) {
+    private void drawTintedImage(DrawContext ctx, Matrix4f proj, Identifier texture, float centerX, float centerY, float drawSize, int argbColor, float alpha, float rotationDeg) {
         if (alpha <= 0.004f) return;
+
+        int glTex = GlBridge.textureGlId(texture);
+        if (glTex == 0) return;
 
         float half = drawSize * 0.5f;
         float x = centerX - half;
@@ -274,31 +287,20 @@ public class MouseParticles extends Module {
         float g = ((argbColor >> 8) & 0xFF) / 255.0f;
         float b = (argbColor & 0xFF) / 255.0f;
 
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableDepthTest();
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_TEX_COLOR);
-        RenderSystem.setShaderTexture(0, texture);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(centerX, centerY);
+        ctx.getMatrices().rotate((float) Math.toRadians(rotationDeg));
+        ctx.getMatrices().translate(-centerX, -centerY);
 
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(centerX, centerY, 0.0f);
-        ctx.getMatrices().multiply(new Quaternionf().rotateZ((float) Math.toRadians(rotationDeg)));
-        ctx.getMatrices().translate(-centerX, -centerY, 0.0f);
+        Matrix4f mat = GlBridge.matrix3x2To4f(ctx.getMatrices());
+        GlBridge.Batch.posTexColor(GlBridge.Batch.MODE_QUADS)
+                .vertex(mat, x, y, 0.0f, 0.0f, 0.0f, r, g, b, alpha)
+                .vertex(mat, x, y + drawSize, 0.0f, 0.0f, 1.0f, r, g, b, alpha)
+                .vertex(mat, x + drawSize, y + drawSize, 0.0f, 1.0f, 1.0f, r, g, b, alpha)
+                .vertex(mat, x + drawSize, y, 0.0f, 1.0f, 0.0f, r, g, b, alpha)
+                .drawWithMvp(proj, glTex);
 
-        var matrices = ctx.getMatrices().peek().getPositionMatrix();
-        var buffer = net.minecraft.client.render.Tessellator.getInstance()
-                .begin(net.minecraft.client.render.VertexFormat.DrawMode.QUADS, net.minecraft.client.render.VertexFormats.POSITION_TEXTURE_COLOR);
-
-        buffer.vertex(matrices, x, y, 0.0f).texture(0.0f, 0.0f).color(r, g, b, alpha);
-        buffer.vertex(matrices, x, y + drawSize, 0.0f).texture(0.0f, 1.0f).color(r, g, b, alpha);
-        buffer.vertex(matrices, x + drawSize, y + drawSize, 0.0f).texture(1.0f, 1.0f).color(r, g, b, alpha);
-        buffer.vertex(matrices, x + drawSize, y, 0.0f).texture(1.0f, 0.0f).color(r, g, b, alpha);
-        net.minecraft.client.render.BufferRenderer.drawWithGlobalProgram(buffer.end());
-
-        ctx.getMatrices().pop();
-        RenderSystem.enableDepthTest();
-        RenderSystem.disableBlend();
-        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
+        ctx.getMatrices().popMatrix();
     }
 
     private static final class MouseParticle {

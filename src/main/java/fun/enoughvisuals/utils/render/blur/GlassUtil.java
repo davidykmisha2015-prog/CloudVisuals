@@ -1,22 +1,26 @@
 package fun.enoughvisuals.utils.render.blur;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import fun.enoughvisuals.mixins.accessors.ShaderProgramAccessor;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.modules.api.ModuleManager;
 import fun.enoughvisuals.systems.modules.modules.client.CustomTheme;
+import fun.enoughvisuals.systems.modules.modules.visual.Blur;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.render.StencilUtil;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.*;
+import net.minecraft.client.gl.Framebuffer;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.*;
-import net.minecraft.util.Identifier;
 import org.joml.Matrix4f;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Map;
+import java.nio.FloatBuffer;
 
 public class GlassUtil {
 
@@ -25,12 +29,21 @@ public class GlassUtil {
     private static boolean initialized = false;
     private static boolean initFailed = false;
 
-    private static ShaderProgramKey kawaseDownKey = null;
-    private static ShaderProgramKey kawaseUpKey = null;
+    private static int kawaseDownProgram = 0;
+    private static int kawaseUpProgram = 0;
+    private static int glassPanelProgram = 0;
 
-    private static ShaderProgramKey glassPanelKey = null;
+    private static int downProjLoc, downMvLoc, downSamplerLoc, downResLoc, downOffsetLoc;
+    private static int upProjLoc, upMvLoc, upSamplerLoc, upResLoc, upOffsetLoc;
+    private static int panelProjLoc, panelMvLoc, panelSamplerLoc, panelSizeLoc, panelRadiusLoc,
+            panelTintLoc, panelBlurAlphaLoc, panelExpLoc;
 
-    private static SimpleFramebuffer[] fboChain = null;
+    private static int quadVao = 0;
+    private static int quadVbo = 0;
+    private static final FloatBuffer QUAD_BUF = BufferUtils.createFloatBuffer(6 * 9);
+    private static final Matrix4f IDENTITY = new Matrix4f();
+
+    private static GlBridge.GlFbo[] fboChain = null;
 
     private static int resultTexture = 0;
     private static boolean frameReady = false;
@@ -41,37 +54,58 @@ public class GlassUtil {
     private static int lastWidth = 0;
     private static int lastHeight = 0;
     private static int lastChainLength = 0;
+
     private static void init() {
         if (initialized || initFailed) return;
 
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.getShaderLoader() == null) return;
-
         try {
-            kawaseDownKey = new ShaderProgramKey(
-                    Identifier.of("enough", "core/blur/kawase_down"),
-                    VertexFormats.POSITION_TEXTURE_COLOR, Defines.EMPTY);
-            kawaseUpKey = new ShaderProgramKey(
-                    Identifier.of("enough", "core/blur/kawase_up"),
-                    VertexFormats.POSITION_TEXTURE_COLOR, Defines.EMPTY);
-            glassPanelKey = new ShaderProgramKey(
-                    Identifier.of("enough", "core/blur/glass_panel"),
-                    VertexFormats.POSITION_TEXTURE_COLOR, Defines.EMPTY);
+            kawaseDownProgram = GlBridge.compileProgram(
+                    "/assets/enough/shaders/core/blur/kawase_down.vsh",
+                    "/assets/enough/shaders/core/blur/kawase_down.fsh",
+                    "Position", "UV0", "Color");
+            kawaseUpProgram = GlBridge.compileProgram(
+                    "/assets/enough/shaders/core/blur/kawase_up.vsh",
+                    "/assets/enough/shaders/core/blur/kawase_up.fsh",
+                    "Position", "UV0", "Color");
+            glassPanelProgram = GlBridge.compileProgram(
+                    "/assets/enough/shaders/core/blur/glass_panel.vsh",
+                    "/assets/enough/shaders/core/blur/glass_panel.fsh",
+                    "Position", "UV0", "Color");
 
-            ShaderLoader loader = mc.getShaderLoader();
-            ShaderProgram down = loader.getProgramToLoad(kawaseDownKey);
-            ShaderProgram up = loader.getProgramToLoad(kawaseUpKey);
-            ShaderProgram panel = loader.getProgramToLoad(glassPanelKey);
+            downProjLoc = GL20.glGetUniformLocation(kawaseDownProgram, "ProjMat");
+            downMvLoc = GL20.glGetUniformLocation(kawaseDownProgram, "ModelViewMat");
+            downSamplerLoc = GL20.glGetUniformLocation(kawaseDownProgram, "Sampler0");
+            downResLoc = GL20.glGetUniformLocation(kawaseDownProgram, "Resolution");
+            downOffsetLoc = GL20.glGetUniformLocation(kawaseDownProgram, "Offset");
 
-            if (down == null || up == null) {
-                LOGGER.error("blur shaders null! down={}, up={}", down, up);
-                initFailed = true;
-                return;
-            }
+            upProjLoc = GL20.glGetUniformLocation(kawaseUpProgram, "ProjMat");
+            upMvLoc = GL20.glGetUniformLocation(kawaseUpProgram, "ModelViewMat");
+            upSamplerLoc = GL20.glGetUniformLocation(kawaseUpProgram, "Sampler0");
+            upResLoc = GL20.glGetUniformLocation(kawaseUpProgram, "Resolution");
+            upOffsetLoc = GL20.glGetUniformLocation(kawaseUpProgram, "Offset");
 
-            if (panel == null) {
-                LOGGER.warn("shader panel not found");
-            }
+            panelProjLoc = GL20.glGetUniformLocation(glassPanelProgram, "ProjMat");
+            panelMvLoc = GL20.glGetUniformLocation(glassPanelProgram, "ModelViewMat");
+            panelSamplerLoc = GL20.glGetUniformLocation(glassPanelProgram, "Sampler0");
+            panelSizeLoc = GL20.glGetUniformLocation(glassPanelProgram, "PanelSize");
+            panelRadiusLoc = GL20.glGetUniformLocation(glassPanelProgram, "Radius");
+            panelTintLoc = GL20.glGetUniformLocation(glassPanelProgram, "TintColor");
+            panelBlurAlphaLoc = GL20.glGetUniformLocation(glassPanelProgram, "BlurAlpha");
+            panelExpLoc = GL20.glGetUniformLocation(glassPanelProgram, "SquircleExponent");
+
+            quadVao = GL30.glGenVertexArrays();
+            quadVbo = GL15.glGenBuffers();
+            GlStateManager._glBindVertexArray(quadVao);
+            GlStateManager._glBindBuffer(GL15.GL_ARRAY_BUFFER, quadVbo);
+            GL15.glBufferData(GL15.GL_ARRAY_BUFFER, 6L * 9L * Float.BYTES, GL15.GL_STREAM_DRAW);
+            int stride = 9 * Float.BYTES;
+            GL20.glEnableVertexAttribArray(0);
+            GL20.glVertexAttribPointer(0, 3, GL11.GL_FLOAT, false, stride, 0L);
+            GL20.glEnableVertexAttribArray(1);
+            GL20.glVertexAttribPointer(1, 2, GL11.GL_FLOAT, false, stride, 3L * Float.BYTES);
+            GL20.glEnableVertexAttribArray(2);
+            GL20.glVertexAttribPointer(2, 4, GL11.GL_FLOAT, false, stride, 5L * Float.BYTES);
+            GlBridge.resetVanillaGlState();
 
             initialized = true;
         } catch (Exception e) {
@@ -103,6 +137,7 @@ public class GlassUtil {
         if (!initialized) return;
 
         try {
+            GlBridge.flushGui();
             MinecraftClient mc = MinecraftClient.getInstance();
             Framebuffer mainFbo = mc.getFramebuffer();
             if (mainFbo == null) return;
@@ -111,7 +146,7 @@ public class GlassUtil {
             int h = mainFbo.textureHeight;
             if (w <= 0 || h <= 0) return;
 
-            int screenTex = mainFbo.getColorAttachment();
+            int screenTex = GlBridge.colorTexId(mainFbo);
             if (screenTex <= 0) {
                 frameReady = false;
                 return;
@@ -121,50 +156,59 @@ public class GlassUtil {
 
             boolean wasDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
             boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+            boolean wasScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
 
-            RenderSystem.disableDepthTest();
-            RenderSystem.disableBlend();
+            GlStateManager._disableDepthTest();
+            GlStateManager._disableBlend();
+            GlStateManager._disableScissorTest();
+            GlStateManager._disableCull();
+            GlStateManager._colorMask(true, true, true, true);
+
+            Matrix4f proj = GlBridge.guiProjectionMatrix();
+            int scaledWidth = mc.getWindow().getScaledWidth();
+            int scaledHeight = mc.getWindow().getScaledHeight();
 
             int sourceTexture = screenTex;
             int sourceWidth = w;
             int sourceHeight = h;
-            int scaledWidth = mc.getWindow().getScaledWidth();
-            int scaledHeight = mc.getWindow().getScaledHeight();
             int passes = Math.max(1, CHAIN_LENGTH);
+
             for (int i = 0; i < passes; i++) {
-                fboChain[0].beginWrite(true);
-                ShaderProgram horizontal = RenderSystem.setShader(kawaseDownKey);
-                if (horizontal == null) {
-                    restoreState(mainFbo, wasDepthTest, wasBlend);
-                    return;
-                }
-                setUniform2f(horizontal, "Resolution", 1.0f / sourceWidth, 1.0f / sourceHeight);
-                if (i == 0) setUniform1f(horizontal, "Offset", BLUR_OFFSET);
-                RenderSystem.setShaderTexture(0, sourceTexture);
-                drawFullscreenQuad(scaledWidth, scaledHeight);
+                fboChain[0].bind();
+                GlStateManager._glUseProgram(kawaseDownProgram);
+                GlBridge.uploadMatrix4f(downProjLoc, proj);
+                GlBridge.uploadMatrix4f(downMvLoc, IDENTITY);
+                GL20.glUniform1i(downSamplerLoc, 0);
+                GL20.glUniform2f(downResLoc, 1.0f / sourceWidth, 1.0f / sourceHeight);
+                GL20.glUniform1f(downOffsetLoc, BLUR_OFFSET);
+                GlBridge.bindTexture2D(0, sourceTexture);
+                drawQuadImmediate(0f, 0f, scaledWidth, scaledHeight, 0f, 1f, 1f, 0f, false);
 
-                fboChain[1].beginWrite(true);
-                ShaderProgram vertical = RenderSystem.setShader(kawaseUpKey);
-                if (vertical == null) {
-                    restoreState(mainFbo, wasDepthTest, wasBlend);
-                    return;
-                }
-                if (i == 0) {
-                    setUniform2f(vertical, "Resolution", 1.0f / fboChain[0].textureWidth, 1.0f / fboChain[0].textureHeight);
-                    setUniform1f(vertical, "Offset", BLUR_OFFSET);
-                }
-                RenderSystem.setShaderTexture(0, fboChain[0].getColorAttachment());
-                drawFullscreenQuad(scaledWidth, scaledHeight);
+                fboChain[1].bind();
+                GlStateManager._glUseProgram(kawaseUpProgram);
+                GlBridge.uploadMatrix4f(upProjLoc, proj);
+                GlBridge.uploadMatrix4f(upMvLoc, IDENTITY);
+                GL20.glUniform1i(upSamplerLoc, 0);
+                GL20.glUniform2f(upResLoc, 1.0f / fboChain[0].width(), 1.0f / fboChain[0].height());
+                GL20.glUniform1f(upOffsetLoc, BLUR_OFFSET);
+                GlBridge.bindTexture2D(0, fboChain[0].colorTexId());
+                drawQuadImmediate(0f, 0f, scaledWidth, scaledHeight, 0f, 1f, 1f, 0f, false);
 
-                sourceTexture = fboChain[1].getColorAttachment();
-                sourceWidth = fboChain[1].textureWidth;
-                sourceHeight = fboChain[1].textureHeight;
+                sourceTexture = fboChain[1].colorTexId();
+                sourceWidth = fboChain[1].width();
+                sourceHeight = fboChain[1].height();
             }
 
-            resultTexture = fboChain[1].getColorAttachment();
+            resultTexture = fboChain[1].colorTexId();
             frameReady = true;
 
-            restoreState(mainFbo, wasDepthTest, wasBlend);
+            GlBridge.bindMainFramebuffer();
+            if (wasDepthTest) GlStateManager._enableDepthTest();
+            else GlStateManager._disableDepthTest();
+            if (wasBlend) GlStateManager._enableBlend();
+            else GlStateManager._disableBlend();
+            if (wasScissor) StencilUtil.reapplyScissor();
+            GlBridge.resetVanillaGlState();
         } catch (Exception e) {
             LOGGER.error("beginFrame() failed", e);
             frameReady = false;
@@ -172,15 +216,6 @@ public class GlassUtil {
             initialized = false;
             cleanup();
         }
-    }
-
-    private static void restoreState(Framebuffer mainFbo,
-                                     boolean depthTest, boolean blend) {
-        mainFbo.beginWrite(true);
-        if (depthTest) RenderSystem.enableDepthTest();
-        else RenderSystem.disableDepthTest();
-        if (blend) RenderSystem.enableBlend();
-        else RenderSystem.disableBlend();
     }
 
     public static void drawBlurPanel(DrawContext ctx, float x, float y, float w, float h, float radius) {
@@ -195,9 +230,24 @@ public class GlassUtil {
     public static void drawScreenBackgroundBlur(DrawContext ctx, float width, float height) {
         if (width <= 0f || height <= 0f) return;
 
+        if (Blur.isActiveForGameMenus()) {
+            drawScreenBackgroundBlur(ctx, width, height, Blur.blurStrength(), Blur.dimAlpha(), 1f);
+            return;
+        }
+
         float blurOffset = screenBackgroundBlurLevel();
-        boolean blurEnabled = !CustomTheme.blurDisabled() && blurOffset > 0.01f;
-        BLUR_OFFSET = blurOffset;
+        float tintAlpha = 0.12f * CustomTheme.clickGuiOpacity();
+        drawScreenBackgroundBlur(ctx, width, height, blurOffset, tintAlpha, 1f);
+    }
+
+    public static void drawScreenBackgroundBlur(DrawContext ctx, float width, float height,
+                                                float blurOffset, float dimAlpha, float blurAlpha) {
+        if (width <= 0f || height <= 0f) return;
+
+        float clampedBlurAlpha = Math.max(0f, Math.min(1f, blurAlpha));
+        float clampedDim = Math.max(0f, Math.min(1f, dimAlpha));
+        boolean blurEnabled = !CustomTheme.blurDisabled() && blurOffset > 0.01f && clampedBlurAlpha > 0.005f;
+        BLUR_OFFSET = Math.max(0.1f, blurOffset);
 
         if (blurEnabled) {
             beginFrame();
@@ -205,9 +255,8 @@ public class GlassUtil {
             skipFrame();
         }
 
-        float tintAlpha = 0.12f * CustomTheme.clickGuiOpacity();
         drawGlassPanel(ctx, 0f, 0f, width, height, 0f,
-                0x000000, tintAlpha, blurEnabled ? 1f : 0f);
+                0x000000, clampedDim, blurEnabled ? clampedBlurAlpha : 0f);
     }
 
     private static float screenBackgroundBlurLevel() {
@@ -240,11 +289,10 @@ public class GlassUtil {
 
         MinecraftClient mc = MinecraftClient.getInstance();
         float guiScale = (float) mc.getWindow().getScaleFactor();
+        float texW = Math.max(1f, lastWidth);
+        float texH = Math.max(1f, lastHeight);
 
-        float texW = lastWidth;
-        float texH = lastHeight;
-
-        Matrix4f mat = ctx.getMatrices().peek().getPositionMatrix();
+        Matrix4f mat = GlBridge.matrix3x2To4f(ctx != null ? ctx.getMatrices() : null);
         float x1 = x + w;
         float y1 = y + h;
         float p0x = mat.m00() * x + mat.m10() * y + mat.m30();
@@ -269,60 +317,55 @@ public class GlassUtil {
         float v0 = 1.0f - py / texH;
         float v1 = 1.0f - (py + ph) / texH;
 
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GlStateManager._disableDepthTest();
+        GlStateManager._disableCull();
 
-        if (radius > 0.5f && glassPanelKey != null) {
-            ShaderProgram panelShader = RenderSystem.setShader(glassPanelKey);
-            if (panelShader != null) {
-                setUniform2f(panelShader, "PanelSize", w, h);
-                setUniform1f(panelShader, "Radius", radius);
-                setUniform1f(panelShader, "BlurAlpha", blur);
-                setUniform1f(panelShader, "SquircleExponent", RenderUtil.squircleExponent());
+        if (radius > 0.5f && glassPanelProgram != 0) {
+            if (blur > 0.001f) {
+                GlBridge.flushGui();
+                GlBridge.bindMainFramebuffer();
+                GlStateManager._glUseProgram(glassPanelProgram);
+                GlBridge.uploadMatrix4f(panelProjLoc, GlBridge.guiProjectionMatrix());
+                GlBridge.uploadMatrix4f(panelMvLoc, mat);
+                GL20.glUniform1i(panelSamplerLoc, 0);
+                GL20.glUniform2f(panelSizeLoc, w, h);
+                GL20.glUniform1f(panelRadiusLoc, radius);
+                GL20.glUniform1f(panelBlurAlphaLoc, blur);
+                GL20.glUniform1f(panelExpLoc, RenderUtil.squircleExponent());
                 float cr = ((tintColor >> 16) & 0xFF) / 255f;
                 float cg = ((tintColor >> 8) & 0xFF) / 255f;
                 float cb = (tintColor & 0xFF) / 255f;
-                setUniform4f(panelShader, "TintColor", cr, cg, cb, tintAlpha);
+                GL20.glUniform4f(panelTintLoc, cr, cg, cb, tintAlpha);
 
-                RenderSystem.setShaderTexture(0, resultTexture);
-                if (blur > 0.001f) {
-                    drawPanelQuad(mat, x, y, w, h, u0, v0, u1, v1);
-                }
-                if (tintAlpha > 0.001f) {
-                    RenderUtil.drawRoundedRect(ctx, x, y, w, h, radius,
-                            RenderUtil.withAlpha(tintColor, tintAlpha));
-                }
-                RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-                RenderSystem.enableBlend();
-                RenderSystem.defaultBlendFunc();
-                return;
+                GlBridge.bindTexture2D(0, resultTexture);
+                drawQuadImmediate(x, y, w, h, u0, v0, u1, v1, true);
+                GlBridge.resetVanillaGlState();
             }
+            if (tintAlpha > 0.001f) {
+                RenderUtil.drawRoundedRect(ctx, x, y, w, h, radius,
+                        RenderUtil.withAlpha(tintColor, tintAlpha));
+            }
+            restoreOverlayState();
+            return;
         }
 
-        if (radius > 0.5f) {
-            StencilUtil.beginStencil();
-            RenderUtil.drawRoundedMask(ctx, x, y, w, h, radius);
-            StencilUtil.applyStencil();
-            drawBlurQuad(mat, x, y, w, h, u0, v0, u1, v1);
-            StencilUtil.endStencil();
-            RenderUtil.drawRoundedRect(ctx, x, y, w, h, radius,
-                    RenderUtil.withAlpha(tintColor, tintAlpha));
-        } else {
-            drawBlurQuad(mat, x, y, w, h, u0, v0, u1, v1);
-            drawTintQuad(mat, x, y, w, h, tintColor, tintAlpha);
+        if (blur > 0.001f) {
+            GlBridge.Batch.posTexColor(GlBridge.Batch.MODE_QUADS)
+                    .vertex(mat, x, y, 0f, u0, v0, 1f, 1f, 1f, blur)
+                    .vertex(mat, x, y + h, 0f, u0, v1, 1f, 1f, 1f, blur)
+                    .vertex(mat, x + w, y + h, 0f, u1, v1, 1f, 1f, 1f, blur)
+                    .vertex(mat, x + w, y, 0f, u1, v0, 1f, 1f, 1f, blur)
+                    .drawGui(resultTexture);
         }
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
+        if (tintAlpha > 0.001f) {
+            RenderUtil.drawRect(ctx, x, y, w, h, RenderUtil.withAlpha(tintColor, tintAlpha));
+        }
+        restoreOverlayState();
     }
 
-    /**
-     * Draws glass directly as annular-sector geometry.  This deliberately does not use a
-     * rectangular quad plus stencil: the game framebuffer is not guaranteed to expose a
-     * stencil attachment after the blur FBO pass, which used to leak the sector's bounding
-     * square onto the screen.
-     */
     public static void drawGlassRingSector(DrawContext ctx, float cx, float cy,
                                            float innerRadius, float outerRadius,
                                            float startAngle, float endAngle,
@@ -334,31 +377,35 @@ public class GlassUtil {
         }
 
         if (!CustomTheme.blurDisabled() && frameReady && resultTexture != 0 && blur > 0.001f) {
-            Matrix4f matrix = ctx.getMatrices().peek().getPositionMatrix();
+            Matrix4f matrix = GlBridge.matrix3x2To4f(ctx != null ? ctx.getMatrices() : null);
             int segments = Math.max(8, (int) Math.ceil((endAngle - startAngle) * outerRadius / 90f));
             MinecraftClient mc = MinecraftClient.getInstance();
             float guiScale = (float) mc.getWindow().getScaleFactor();
             float uvScaleX = guiScale / Math.max(1f, lastWidth);
             float uvScaleY = guiScale / Math.max(1f, lastHeight);
 
-            RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
-            RenderSystem.setShader(ShaderProgramKeys.POSITION_TEX_COLOR);
-            RenderSystem.setShaderTexture(0, resultTexture);
-            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            GlStateManager._enableBlend();
+            GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                    GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
-            BufferBuilder builder = Tessellator.getInstance().begin(
-                    VertexFormat.DrawMode.TRIANGLE_STRIP, VertexFormats.POSITION_TEXTURE_COLOR);
-            for (int i = 0; i <= segments; i++) {
-                float angle = (float) Math.toRadians(startAngle + (endAngle - startAngle) * i / segments);
-                float cos = (float) Math.cos(angle);
-                float sin = (float) Math.sin(angle);
-                addScreenSampledVertex(builder, matrix, cx + cos * innerRadius, cy + sin * innerRadius,
-                        blur, uvScaleX, uvScaleY);
-                addScreenSampledVertex(builder, matrix, cx + cos * outerRadius, cy + sin * outerRadius,
-                        blur, uvScaleX, uvScaleY);
+            GlBridge.Batch batch = GlBridge.Batch.posTexColor(GlBridge.Batch.MODE_TRIANGLES);
+            for (int i = 0; i < segments; i++) {
+                float a0 = (float) Math.toRadians(startAngle + (endAngle - startAngle) * i / segments);
+                float a1 = (float) Math.toRadians(startAngle + (endAngle - startAngle) * (i + 1) / segments);
+                float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
+                float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
+                float ix0 = cx + c0 * innerRadius, iy0 = cy + s0 * innerRadius;
+                float ox0 = cx + c0 * outerRadius, oy0 = cy + s0 * outerRadius;
+                float ix1 = cx + c1 * innerRadius, iy1 = cy + s1 * innerRadius;
+                float ox1 = cx + c1 * outerRadius, oy1 = cy + s1 * outerRadius;
+                addScreenSampledVertex(batch, matrix, ix0, iy0, blur, uvScaleX, uvScaleY);
+                addScreenSampledVertex(batch, matrix, ox0, oy0, blur, uvScaleX, uvScaleY);
+                addScreenSampledVertex(batch, matrix, ox1, oy1, blur, uvScaleX, uvScaleY);
+                addScreenSampledVertex(batch, matrix, ix0, iy0, blur, uvScaleX, uvScaleY);
+                addScreenSampledVertex(batch, matrix, ox1, oy1, blur, uvScaleX, uvScaleY);
+                addScreenSampledVertex(batch, matrix, ix1, iy1, blur, uvScaleX, uvScaleY);
             }
-            BufferRenderer.drawWithGlobalProgram(builder.end());
+            batch.drawGui(resultTexture);
         }
 
         if (tint > 0.001f) {
@@ -368,7 +415,6 @@ public class GlassUtil {
         restoreOverlayState();
     }
 
-    /** Draws circular glass as circle geometry, never as a square clipped by stencil. */
     public static void drawGlassCircle(DrawContext ctx, float cx, float cy, float radius,
                                        int tintColor, float tintAlpha, float blurAlpha) {
         float blur = Math.max(0f, Math.min(1f, blurAlpha));
@@ -376,29 +422,26 @@ public class GlassUtil {
         if (radius <= 0f || (blur <= 0.001f && tint <= 0.001f)) return;
 
         if (!CustomTheme.blurDisabled() && frameReady && resultTexture != 0 && blur > 0.001f) {
-            Matrix4f matrix = ctx.getMatrices().peek().getPositionMatrix();
+            Matrix4f matrix = GlBridge.matrix3x2To4f(ctx != null ? ctx.getMatrices() : null);
             int segments = Math.max(32, (int) Math.ceil(radius * 1.25f));
             MinecraftClient mc = MinecraftClient.getInstance();
             float guiScale = (float) mc.getWindow().getScaleFactor();
             float uvScaleX = guiScale / Math.max(1f, lastWidth);
             float uvScaleY = guiScale / Math.max(1f, lastHeight);
 
-            RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
-            RenderSystem.setShader(ShaderProgramKeys.POSITION_TEX_COLOR);
-            RenderSystem.setShaderTexture(0, resultTexture);
-            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            GlStateManager._enableBlend();
+            GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                    GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
-            BufferBuilder builder = Tessellator.getInstance().begin(
-                    VertexFormat.DrawMode.TRIANGLE_FAN, VertexFormats.POSITION_TEXTURE_COLOR);
-            addScreenSampledVertex(builder, matrix, cx, cy, blur, uvScaleX, uvScaleY);
+            GlBridge.Batch batch = GlBridge.Batch.posTexColor(GlBridge.Batch.MODE_TRIANGLE_FAN);
+            addScreenSampledVertex(batch, matrix, cx, cy, blur, uvScaleX, uvScaleY);
             for (int i = 0; i <= segments; i++) {
                 float angle = (float) (Math.PI * 2.0 * i / segments);
-                addScreenSampledVertex(builder, matrix,
+                addScreenSampledVertex(batch, matrix,
                         cx + (float) Math.cos(angle) * radius,
                         cy + (float) Math.sin(angle) * radius, blur, uvScaleX, uvScaleY);
             }
-            BufferRenderer.drawWithGlobalProgram(builder.end());
+            batch.drawGui(resultTexture);
         }
 
         if (tint > 0.001f) {
@@ -407,37 +450,27 @@ public class GlassUtil {
         restoreOverlayState();
     }
 
-    private static void addScreenSampledVertex(BufferBuilder builder, Matrix4f matrix,
-                                                float x, float y, float alpha,
-                                                float uvScaleX, float uvScaleY) {
+    private static void addScreenSampledVertex(GlBridge.Batch batch, Matrix4f matrix,
+                                               float x, float y, float alpha,
+                                               float uvScaleX, float uvScaleY) {
         float screenX = matrix.m00() * x + matrix.m10() * y + matrix.m30();
         float screenY = matrix.m01() * x + matrix.m11() * y + matrix.m31();
         float u = screenX * uvScaleX;
         float v = 1f - screenY * uvScaleY;
-        builder.vertex(matrix, x, y, 0f).texture(u, v).color(1f, 1f, 1f, alpha);
+        batch.vertex(matrix, x, y, 0f, u, v, 1f, 1f, 1f, alpha);
     }
 
     private static void restoreOverlayState() {
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
     }
 
     private static void drawFallbackPanel(DrawContext ctx, float x, float y, float w, float h,
                                           float radius, int tintColor, float tintAlpha, float blurAlpha) {
         float adjustedAlpha = Math.min(1f, (tintAlpha + 0.15f) * blurAlpha);
         if (adjustedAlpha <= 0.001f) return;
-        try {
-            int color = RenderUtil.withAlpha(tintColor, adjustedAlpha);
-            RenderUtil.drawRoundedRect(ctx, x, y, w, h, radius, color);
-        } catch (Exception e) {
-            int a = (int) (adjustedAlpha * 255);
-            int r = (tintColor >> 16) & 0xFF;
-            int g = (tintColor >> 8) & 0xFF;
-            int b = tintColor & 0xFF;
-            ctx.fill((int) x, (int) y, (int) (x + w), (int) (y + h),
-                    (a << 24) | (r << 16) | (g << 8) | b);
-        }
+        RenderUtil.drawRoundedRect(ctx, x, y, w, h, radius, RenderUtil.withAlpha(tintColor, adjustedAlpha));
     }
 
     private static void drawStaticPanel(DrawContext ctx, float x, float y, float w, float h,
@@ -447,100 +480,29 @@ public class GlassUtil {
         RenderUtil.drawRoundedRect(ctx, x, y, w, h, radius, RenderUtil.withAlpha(tintColor, alpha));
     }
 
-    private static void drawPanelQuad(Matrix4f mat, float x, float y, float w, float h,
-                                      float u0, float v0, float u1, float v1) {
-        BufferBuilder builder = Tessellator.getInstance().begin(
-                VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
+    private static void drawQuadImmediate(float x, float y, float w, float h,
+                                          float u0, float v0, float u1, float v1,
+                                          boolean encodeLocalCoord) {
+        float r00 = encodeLocalCoord ? 0f : 1f, g00 = encodeLocalCoord ? 0f : 1f;
+        float r01 = encodeLocalCoord ? 0f : 1f, g01 = 1f;
+        float r11 = 1f, g11 = 1f;
+        float r10 = 1f, g10 = encodeLocalCoord ? 0f : 1f;
 
-        // Кодируем LocalCoord (X, Y) от 0.0f до 1.0f в RG каналы цвета
-        int c00 = packLocalCoord(0f, 0f); // Левый верхний
-        int c01 = packLocalCoord(0f, 1f); // Левый нижний
-        int c11 = packLocalCoord(1f, 1f); // Правый нижний
-        int c10 = packLocalCoord(1f, 0f); // Правый верхний
+        QUAD_BUF.clear();
+        // Triangle 1: (0,0), (0,1), (1,1)
+        QUAD_BUF.put(x).put(y).put(0f).put(u0).put(v0).put(r00).put(g00).put(1f).put(1f);
+        QUAD_BUF.put(x).put(y + h).put(0f).put(u0).put(v1).put(r01).put(g01).put(1f).put(1f);
+        QUAD_BUF.put(x + w).put(y + h).put(0f).put(u1).put(v1).put(r11).put(g11).put(1f).put(1f);
+        // Triangle 2: (0,0), (1,1), (1,0)
+        QUAD_BUF.put(x).put(y).put(0f).put(u0).put(v0).put(r00).put(g00).put(1f).put(1f);
+        QUAD_BUF.put(x + w).put(y + h).put(0f).put(u1).put(v1).put(r11).put(g11).put(1f).put(1f);
+        QUAD_BUF.put(x + w).put(y).put(0f).put(u1).put(v0).put(r10).put(g10).put(1f).put(1f);
+        QUAD_BUF.flip();
 
-        builder.vertex(mat, x, y, 0)        .texture(u0, v0).color(c00);
-        builder.vertex(mat, x, y + h, 0)    .texture(u0, v1).color(c01);
-        builder.vertex(mat, x + w, y + h, 0).texture(u1, v1).color(c11);
-        builder.vertex(mat, x + w, y, 0)    .texture(u1, v0).color(c10);
-        BufferRenderer.drawWithGlobalProgram(builder.end());
-    }
-
-    private static int packLocalCoord(float lx, float ly) {
-        int r = (int) (lx * 255f);
-        int g = (int) (ly * 255f);
-        return 0xFF000000 | (r << 16) | (g << 8) | 0xFF;
-    }
-
-    private static void drawBlurQuad(Matrix4f mat, float x, float y, float w, float h,
-                                     float u0, float v0, float u1, float v1) {
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_TEX_COLOR);
-        RenderSystem.setShaderTexture(0, resultTexture);
-
-        BufferBuilder builder = Tessellator.getInstance().begin(
-                VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
-        builder.vertex(mat, x, y, 0)        .texture(u0, v0).color(0xFFFFFFFF);
-        builder.vertex(mat, x, y + h, 0)    .texture(u0, v1).color(0xFFFFFFFF);
-        builder.vertex(mat, x + w, y + h, 0).texture(u1, v1).color(0xFFFFFFFF);
-        builder.vertex(mat, x + w, y, 0)    .texture(u1, v0).color(0xFFFFFFFF);
-        BufferRenderer.drawWithGlobalProgram(builder.end());
-    }
-
-    private static void drawTintQuad(Matrix4f mat, float x, float y, float w, float h,
-                                     int tintColor, float tintAlpha) {
-        if (tintAlpha <= 0.001f) return;
-        float cr = ((tintColor >> 16) & 0xFF) / 255f;
-        float cg = ((tintColor >> 8) & 0xFF) / 255f;
-        float cb = (tintColor & 0xFF) / 255f;
-
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
-        BufferBuilder tint = Tessellator.getInstance().begin(
-                VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
-        tint.vertex(mat, x, y, 0)        .color(cr, cg, cb, tintAlpha);
-        tint.vertex(mat, x, y + h, 0)    .color(cr, cg, cb, tintAlpha);
-        tint.vertex(mat, x + w, y + h, 0).color(cr, cg, cb, tintAlpha);
-        tint.vertex(mat, x + w, y, 0)    .color(cr, cg, cb, tintAlpha);
-        BufferRenderer.drawWithGlobalProgram(tint.end());
-    }
-
-    private static void drawFullscreenQuad(int sw, int sh) {
-        BufferBuilder builder = Tessellator.getInstance().begin(
-                VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
-        builder.vertex(0, 0, 0)     .texture(0.0f, 1.0f).color(0xFFFFFFFF);
-        builder.vertex(0, sh, 0)    .texture(0.0f, 0.0f).color(0xFFFFFFFF);
-        builder.vertex(sw, sh, 0)   .texture(1.0f, 0.0f).color(0xFFFFFFFF);
-        builder.vertex(sw, 0, 0)    .texture(1.0f, 1.0f).color(0xFFFFFFFF);
-        BufferRenderer.drawWithGlobalProgram(builder.end());
-    }
-
-    private static GlUniform uniform(ShaderProgram prog, String name) {
-        if (prog == null) return null;
-        GlUniform uniform = null;
-        try {
-            Map<String, GlUniform> map = ((ShaderProgramAccessor) prog).getUniformsByName();
-            if (map != null) uniform = map.get(name);
-        } catch (Exception ignored) {}
-        if (uniform == null) {
-            try {
-                uniform = prog.getUniform(name);
-            } catch (Exception ignored) {}
-        }
-        return uniform;
-    }
-
-    private static void setUniform1f(ShaderProgram program, String name, float value) {
-        GlUniform uniform = uniform(program, name);
-        if (uniform != null) uniform.set(value);
-    }
-
-    private static void setUniform2f(ShaderProgram program, String name, float x, float y) {
-        GlUniform uniform = uniform(program, name);
-        if (uniform != null) uniform.set(x, y);
-    }
-
-    private static void setUniform4f(ShaderProgram program, String name,
-                                     float x, float y, float z, float w) {
-        GlUniform uniform = uniform(program, name);
-        if (uniform != null) uniform.set(x, y, z, w);
+        GlStateManager._glBindVertexArray(quadVao);
+        GlStateManager._glBindBuffer(GL15.GL_ARRAY_BUFFER, quadVbo);
+        GL15.glBufferSubData(GL15.GL_ARRAY_BUFFER, 0L, QUAD_BUF);
+        GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 6);
     }
 
     private static void ensureFBOs(int w, int h) {
@@ -552,18 +514,17 @@ public class GlassUtil {
         lastHeight = h;
         lastChainLength = CHAIN_LENGTH;
 
-        fboChain = new SimpleFramebuffer[2];
+        fboChain = new GlBridge.GlFbo[2];
         int fbW = Math.max(1, w / 2);
         int fbH = Math.max(1, h / 2);
         for (int i = 0; i < fboChain.length; i++) {
-            fboChain[i] = new SimpleFramebuffer(fbW, fbH, false);
-            fboChain[i].setTexFilter(GL11.GL_LINEAR);
+            fboChain[i] = new GlBridge.GlFbo(fbW, fbH, false, GL11.GL_LINEAR);
         }
     }
 
     public static void cleanup() {
         if (fboChain != null) {
-            for (SimpleFramebuffer fbo : fboChain) {
+            for (GlBridge.GlFbo fbo : fboChain) {
                 if (fbo != null) fbo.delete();
             }
             fboChain = null;

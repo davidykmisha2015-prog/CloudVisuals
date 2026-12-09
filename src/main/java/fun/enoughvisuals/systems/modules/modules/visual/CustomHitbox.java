@@ -1,19 +1,14 @@
 package fun.enoughvisuals.systems.modules.modules.visual;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.modules.Module;
 import fun.enoughvisuals.systems.modules.api.Category;
 import fun.enoughvisuals.systems.modules.api.Register;
 import fun.enoughvisuals.systems.modules.settings.BooleanSetting;
 import fun.enoughvisuals.systems.modules.settings.ColorSetting;
 import fun.enoughvisuals.systems.modules.settings.SliderSetting;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.minecraft.client.gl.ShaderProgramKeys;
-import net.minecraft.client.render.BufferBuilder;
-import net.minecraft.client.render.BufferRenderer;
-import net.minecraft.client.render.Tessellator;
-import net.minecraft.client.render.VertexFormat;
-import net.minecraft.client.render.VertexFormats;
+import fun.enoughvisuals.utils.render.GlBridge;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
@@ -22,6 +17,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
+import org.lwjgl.opengl.GL11;
 
 @Register(name = "HitBox Customizer", id = "custom_hitbox", description = "Настраивает отображение хитбоксов сущностей", category = Category.VISUAL)
 public class CustomHitbox extends Module {
@@ -47,18 +43,17 @@ public class CustomHitbox extends Module {
     }
 
     private void renderHitboxes(WorldRenderContext context) {
-        if (context.matrixStack() == null || context.camera() == null) return;
+        if (context.matrices() == null || mc.gameRenderer.getCamera() == null) return;
 
-        float tickDelta = context.tickCounter() != null ? context.tickCounter().getTickDelta(true) : 1.0f;
-        Vec3d camPos = context.camera().getPos();
-        Matrix4f matrix = context.matrixStack().peek().getPositionMatrix();
+        float tickDelta = mc.getRenderTickCounter().getTickProgress(true);
+        Vec3d camPos = mc.gameRenderer.getCamera().getCameraPos();
+        Matrix4f matrix = context.matrices().peek().getPositionMatrix();
 
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableCull();
-        RenderSystem.depthMask(false);
-        RenderSystem.enableDepthTest();
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+        GlStateManager._disableCull();
+        GlStateManager._depthMask(false);
+        GlStateManager._enableDepthTest();
 
         float thickness = outlineThickness.get().floatValue();
         double viewDistanceChunks = mc.options.getViewDistance().getValue();
@@ -84,11 +79,12 @@ public class CustomHitbox extends Module {
             }
         }
 
-        RenderSystem.lineWidth(1.0f);
-        RenderSystem.depthMask(true);
-        RenderSystem.enableCull();
-        RenderSystem.enableDepthTest();
-        RenderSystem.disableBlend();
+        GL11.glLineWidth(1.0f);
+        GlStateManager._depthMask(true);
+        GlStateManager._enableCull();
+        GlStateManager._enableDepthTest();
+        GlStateManager._disableBlend();
+        GlBridge.resetVanillaGlState();
     }
 
     private boolean canConsiderEntity(Entity entity) {
@@ -115,9 +111,9 @@ public class CustomHitbox extends Module {
     }
 
     private Box interpolateBox(Entity entity, float tickDelta) {
-        double x = MathHelper.lerp(tickDelta, entity.prevX, entity.getX());
-        double y = MathHelper.lerp(tickDelta, entity.prevY, entity.getY());
-        double z = MathHelper.lerp(tickDelta, entity.prevZ, entity.getZ());
+        double x = MathHelper.lerp(tickDelta, entity.lastX, entity.getX());
+        double y = MathHelper.lerp(tickDelta, entity.lastY, entity.getY());
+        double z = MathHelper.lerp(tickDelta, entity.lastZ, entity.getZ());
         Box box = entity.getBoundingBox();
         double w = box.getLengthX() / 2.0;
         double h = box.getLengthY();
@@ -136,8 +132,8 @@ public class CustomHitbox extends Module {
         float y2 = (float) (box.maxY - cam.y);
         float z2 = (float) (box.maxZ - cam.z);
 
-        RenderSystem.lineWidth(Math.max(1.0f, width));
-        BufferBuilder bb = Tessellator.getInstance().begin(VertexFormat.DrawMode.LINES, VertexFormats.POSITION_COLOR);
+        GL11.glLineWidth(Math.max(1.0f, width));
+        GlBridge.Batch bb = GlBridge.Batch.posColor(GL11.GL_LINES);
 
         line(bb, matrix, x1, y1, z1, x2, y1, z1, c);
         line(bb, matrix, x2, y1, z1, x2, y1, z2, c);
@@ -154,15 +150,15 @@ public class CustomHitbox extends Module {
         line(bb, matrix, x2, y1, z2, x2, y2, z2, c);
         line(bb, matrix, x1, y1, z2, x1, y2, z2, c);
 
-        BufferRenderer.drawWithGlobalProgram(bb.end());
+        bb.drawWorld();
     }
 
     private void drawVector(Matrix4f matrix, Vec3d cam, Vec3d start, Vec3d dir, int color, float thickness) {
         float[] c = rgba(color);
         if (c[3] <= 0.002f) return;
 
-        RenderSystem.lineWidth(Math.max(1.0f, thickness));
-        BufferBuilder bb = Tessellator.getInstance().begin(VertexFormat.DrawMode.LINES, VertexFormats.POSITION_COLOR);
+        GL11.glLineWidth(Math.max(1.0f, thickness));
+        GlBridge.Batch bb = GlBridge.Batch.posColor(GL11.GL_LINES);
 
         float x1 = (float) (start.x - cam.x);
         float y1 = (float) (start.y - cam.y);
@@ -175,10 +171,10 @@ public class CustomHitbox extends Module {
         bb.vertex(matrix, x1, y1, z1).color(c[0], c[1], c[2], c[3]);
         bb.vertex(matrix, x2, y2, z2).color(c[0], c[1], c[2], c[3]);
 
-        BufferRenderer.drawWithGlobalProgram(bb.end());
+        bb.drawWorld();
     }
 
-    private void line(BufferBuilder bb, Matrix4f matrix, float x1, float y1, float z1, float x2, float y2, float z2, float[] c) {
+    private void line(GlBridge.Batch bb, Matrix4f matrix, float x1, float y1, float z1, float x2, float y2, float z2, float[] c) {
         bb.vertex(matrix, x1, y1, z1).color(c[0], c[1], c[2], c[3]);
         bb.vertex(matrix, x2, y2, z2).color(c[0], c[1], c[2], c[3]);
     }

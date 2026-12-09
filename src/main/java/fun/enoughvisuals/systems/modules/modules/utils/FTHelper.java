@@ -1,22 +1,19 @@
 package fun.enoughvisuals.systems.modules.modules.utils;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.mixins.accessors.GameRendererAccessor;
 import fun.enoughvisuals.systems.modules.Module;
 import fun.enoughvisuals.systems.modules.api.Category;
 import fun.enoughvisuals.systems.modules.api.Register;
 import fun.enoughvisuals.systems.modules.settings.BooleanSetting;
 import fun.enoughvisuals.systems.modules.settings.ColorSetting;
-import fun.enoughvisuals.utils.font.CustomFontRenderer;
-import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
-import fun.enoughvisuals.utils.render.blur.GlassUtil;
-import fun.enoughvisuals.utils.system.ClientLanguage;
+import fun.enoughvisuals.utils.render.GlBridge;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
-import net.minecraft.client.gl.ShaderProgramKeys;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.*;
+import net.minecraft.client.render.Camera;
+import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -26,11 +23,11 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.world.RaycastContext;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector4f;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -66,7 +63,7 @@ public class FTHelper extends Module {
     @Override
     protected void onEnable() {
         if (!registered) {
-            WorldRenderEvents.LAST.register(this::onRender3D);
+            WorldRenderEvents.END_MAIN.register(this::onRender3D);
             HudRenderCallback.EVENT.register(this::onRender2D);
             registered = true;
         }
@@ -88,24 +85,23 @@ public class FTHelper extends Module {
     private void onRender3D(WorldRenderContext context) {
         if (!isEnabled() || !isInGame()) return;
 
-        MatrixStack stack = context.matrixStack();
-        Camera camera = context.camera();
-        Vec3d camPos = camera.getPos();
+        MatrixStack stack = context.matrices();
+        Camera camera = mc.gameRenderer.getCamera();
+        Vec3d camPos = camera.getCameraPos();
 
         ItemStack handStack = mc.player.getMainHandStack();
         Item heldItem = handStack.getItem();
         String itemName = handStack.getName().getString().toLowerCase();
         BlockPos playerPos = mc.player.getBlockPos();
-        float tickDelta = context.tickCounter() == null ? 1.0f : context.tickCounter().getTickDelta(true);
+        float tickDelta = mc.getRenderTickCounter().getTickProgress(true);
         Vec3d playerRenderPos = interpolatedPos(mc.player, tickDelta);
 
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.disableCull();
-        RenderSystem.lineWidth(2.0f);
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+        GlStateManager._disableDepthTest();
+        GlStateManager._depthMask(false);
+        GlStateManager._disableCull();
+        GL11.glLineWidth(2.0f);
 
         stack.push();
         stack.translate(-camPos.x, -camPos.y, -camPos.z);
@@ -141,10 +137,11 @@ public class FTHelper extends Module {
 
         stack.pop();
 
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
+        GlStateManager._depthMask(true);
+        GlStateManager._enableDepthTest();
+        GlStateManager._enableCull();
+        GlStateManager._disableBlend();
+        GlBridge.resetVanillaGlState();
     }
 
     // === ПРЕДИКТ ПОЛЕТА СНЕЖКА ===
@@ -190,8 +187,7 @@ public class FTHelper extends Module {
     }
 
     private void drawFilledBox(MatrixStack stack, BlockPos min, BlockPos max, int color) {
-        Tessellator tess = Tessellator.getInstance();
-        BufferBuilder buf = tess.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        GlBridge.Batch buf = GlBridge.Batch.posColor(GlBridge.MODE_QUADS);
         Matrix4f m = stack.peek().getPositionMatrix();
 
         float a = alpha(color);
@@ -209,12 +205,11 @@ public class FTHelper extends Module {
         addQuad(buf, m, x2, y1, z2, x2, y2, z2, x1, y2, z2, x1, y1, z2, r, g, b, a);
         addQuad(buf, m, x1, y1, z2, x1, y2, z2, x1, y2, z1, x1, y1, z1, r, g, b, a);
 
-        BufferRenderer.drawWithGlobalProgram(buf.end());
+        buf.drawWorld();
     }
 
     private void drawWireBox(MatrixStack stack, BlockPos min, BlockPos max, int color) {
-        Tessellator tess = Tessellator.getInstance();
-        BufferBuilder buf = tess.begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
+        GlBridge.Batch buf = GlBridge.Batch.posColor(GL11.GL_LINES);
         Matrix4f m = stack.peek().getPositionMatrix();
 
         float a = alpha(color);
@@ -240,10 +235,10 @@ public class FTHelper extends Module {
         addLine(buf, m, x2, y1, z2, x2, y2, z2, r, g, b, a);
         addLine(buf, m, x1, y1, z2, x1, y2, z2, r, g, b, a);
 
-        BufferRenderer.drawWithGlobalProgram(buf.end());
+        buf.drawWorld();
     }
 
-    private void addQuad(BufferBuilder buf, Matrix4f m,
+    private void addQuad(GlBridge.Batch buf, Matrix4f m,
                          float x1, float y1, float z1,
                          float x2, float y2, float z2,
                          float x3, float y3, float z3,
@@ -255,7 +250,7 @@ public class FTHelper extends Module {
         buf.vertex(m, x4, y4, z4).color(r, g, b, a);
     }
 
-    private void addLine(BufferBuilder buf, Matrix4f m, float x1, float y1, float z1, float x2, float y2, float z2, float r, float g, float b, float a) {
+    private void addLine(GlBridge.Batch buf, Matrix4f m, float x1, float y1, float z1, float x2, float y2, float z2, float r, float g, float b, float a) {
         buf.vertex(m, x1, y1, z1).color(r, g, b, a);
         buf.vertex(m, x2, y2, z2).color(r, g, b, a);
     }
@@ -322,8 +317,7 @@ public class FTHelper extends Module {
     }
 
     private void drawFilledCircle(MatrixStack stack, Vec3d center, double radius, int color) {
-        Tessellator tess = Tessellator.getInstance();
-        BufferBuilder buf = tess.begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+        GlBridge.Batch buf = GlBridge.Batch.posColor(GL11.GL_TRIANGLES);
         Matrix4f m = stack.peek().getPositionMatrix();
 
         float r = red(color);
@@ -345,12 +339,11 @@ public class FTHelper extends Module {
             buf.vertex(m, x2, y, z2).color(r, g, b, a);
         }
 
-        BufferRenderer.drawWithGlobalProgram(buf.end());
+        buf.drawWorld();
     }
 
     private void drawWireCircle(MatrixStack stack, Vec3d center, double radius, int color) {
-        Tessellator tess = Tessellator.getInstance();
-        BufferBuilder buf = tess.begin(VertexFormat.DrawMode.DEBUG_LINE_STRIP, VertexFormats.POSITION_COLOR);
+        GlBridge.Batch buf = GlBridge.Batch.posColor(GL11.GL_LINE_STRIP);
         Matrix4f m = stack.peek().getPositionMatrix();
 
         float r = red(color);
@@ -364,7 +357,7 @@ public class FTHelper extends Module {
             double z = center.z + Math.sin(angle) * radius;
             buf.vertex(m, (float)x, (float)center.y + 0.1f, (float)z).color(r, g, b, a);
         }
-        BufferRenderer.drawWithGlobalProgram(buf.end());
+        buf.drawWorld();
     }
 
     private int chooseAreaColor(int normalColor, boolean hasPlayerInside) {
@@ -384,9 +377,9 @@ public class FTHelper extends Module {
 
     private Vec3d interpolatedPos(PlayerEntity player, float tickDelta) {
         return new Vec3d(
-                MathHelper.lerp(tickDelta, player.prevX, player.getX()),
-                MathHelper.lerp(tickDelta, player.prevY, player.getY()),
-                MathHelper.lerp(tickDelta, player.prevZ, player.getZ())
+                MathHelper.lerp(tickDelta, player.lastX, player.getX()),
+                MathHelper.lerp(tickDelta, player.lastY, player.getY()),
+                MathHelper.lerp(tickDelta, player.lastZ, player.getZ())
         );
     }
 
@@ -394,7 +387,7 @@ public class FTHelper extends Module {
         Vec3d look = interpolatedLookVector(tickDelta);
         double ax = Math.abs(look.x);
         double az = Math.abs(look.z);
-        float pitch = MathHelper.lerp(tickDelta, mc.player.prevPitch, mc.player.getPitch());
+        float pitch = MathHelper.lerp(tickDelta, mc.player.lastPitch, mc.player.getPitch());
 
         if (pitch <= -60.0f) {
             return Direction.UP;
@@ -409,12 +402,12 @@ public class FTHelper extends Module {
     }
 
     private boolean isDiagonalPlastYaw(float tickDelta) {
-        float pitch = MathHelper.lerp(tickDelta, mc.player.prevPitch, mc.player.getPitch());
+        float pitch = MathHelper.lerp(tickDelta, mc.player.lastPitch, mc.player.getPitch());
         if (Math.abs(pitch) >= 60.0f) {
             return false;
         }
 
-        float yaw = MathHelper.wrapDegrees(MathHelper.lerp(tickDelta, mc.player.prevYaw, mc.player.getYaw()));
+        float yaw = MathHelper.wrapDegrees(MathHelper.lerp(tickDelta, mc.player.lastYaw, mc.player.getYaw()));
         return isYawNearDiagonal(yaw, 45.0f)
                 || isYawNearDiagonal(yaw, -45.0f)
                 || isYawNearDiagonal(yaw, 135.0f)
@@ -427,8 +420,8 @@ public class FTHelper extends Module {
     }
 
     private Vec3d interpolatedLookVector(float tickDelta) {
-        float yaw = MathHelper.lerp(tickDelta, mc.player.prevYaw, mc.player.getYaw());
-        float pitch = MathHelper.lerp(tickDelta, mc.player.prevPitch, mc.player.getPitch());
+        float yaw = MathHelper.lerp(tickDelta, mc.player.lastYaw, mc.player.getYaw());
+        float pitch = MathHelper.lerp(tickDelta, mc.player.lastPitch, mc.player.getPitch());
         float yawRad = yaw * 0.017453292F;
         float pitchRad = pitch * 0.017453292F;
         double x = -MathHelper.sin(yawRad) * MathHelper.cos(pitchRad);
@@ -482,7 +475,7 @@ public class FTHelper extends Module {
 
     // Проекция 3D -> 2D
     private static Vec3d projectToScreen(double x, double y, double z, Camera camera, float tickDelta) {
-        Vec3d camPos = camera.getPos();
+        Vec3d camPos = camera.getCameraPos();
         Vector4f pos = new Vector4f((float) (x - camPos.x), (float) (y - camPos.y), (float) (z - camPos.z), 1.0f);
 
         Quaternionf rotation = new Quaternionf(camera.getRotation()).conjugate();

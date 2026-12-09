@@ -1,15 +1,14 @@
 package fun.enoughvisuals.utils.render;
 
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.ShaderProgramKeys;
-import net.minecraft.client.render.*;
+import net.minecraft.client.render.Camera;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.Vec3d;
+import org.lwjgl.opengl.GL11;
 
 public final class CrystalRenderer {
 
@@ -29,10 +28,10 @@ public final class CrystalRenderer {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.gameRenderer == null) return;
 
-        net.minecraft.client.render.Camera camera = mc.gameRenderer.getCamera();
+        Camera camera = mc.gameRenderer.getCamera();
 
         Vec3d targetPos = interpolatePos(entity, partialTicks);
-        Vec3d cameraPos = camera.getPos();
+        Vec3d cameraPos = camera.getCameraPos();
         Vec3d renderPos = targetPos.subtract(cameraPos);
 
         float time         = (mc.player.age + partialTicks) * 3.5f;
@@ -49,17 +48,22 @@ public final class CrystalRenderer {
         matrices.push();
         matrices.translate(renderPos.x, renderPos.y, renderPos.z);
 
-        RenderSystem.enableBlend();
-        RenderSystem.disableCull();
-        RenderSystem.depthMask(false);
-        if (throughWalls) RenderSystem.disableDepthTest(); else RenderSystem.enableDepthTest();
+        GlStateManager._enableBlend();
+        GlStateManager._disableCull();
+        GlStateManager._depthMask(false);
+        if (throughWalls) {
+            GlStateManager._disableDepthTest();
+        } else {
+            GlStateManager._enableDepthTest();
+            GlStateManager._depthFunc(GL11.GL_LEQUAL);
+        }
 
-        RenderSystem.blendFunc(
-                GlStateManager.SrcFactor.SRC_ALPHA,
-                GlStateManager.DstFactor.ONE
+        GlStateManager._blendFuncSeparate(
+                GL11.GL_SRC_ALPHA, GL11.GL_ONE,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA
         );
 
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
+        GlBridge.Batch glowBatch = GlBridge.Batch.posColor(GlBridge.Batch.MODE_TRIANGLES);
 
         for (int tier = 0; tier < tiers; tier++) {
             float tierY     = (entityHeight / (tiers + 1)) * (tier + 1);
@@ -77,20 +81,21 @@ public final class CrystalRenderer {
                 float glowSize  = crystalScale * alpha * 3.5f * (0.8f + glowStrength * 0.5f);
 
                 drawProceduralGlow(
-                        matrices, camera,
+                        glowBatch, matrices, camera,
                         x, tierY, z,
                         glowSize, glowColor, glowAlpha
                 );
             }
         }
 
-        RenderSystem.blendFunc(
-                GlStateManager.SrcFactor.SRC_ALPHA,
-                GlStateManager.DstFactor.ONE_MINUS_SRC_ALPHA
+        glowBatch.drawWorld();
+
+        GlStateManager._blendFuncSeparate(
+                GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA
         );
 
-        BufferBuilder buffer = Tessellator.getInstance()
-                .begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+        GlBridge.Batch buffer = GlBridge.Batch.posColor(GlBridge.Batch.MODE_TRIANGLES);
 
         for (int tier = 0; tier < tiers; tier++) {
             float tierY     = (entityHeight / (tiers + 1)) * (tier + 1);
@@ -122,14 +127,18 @@ public final class CrystalRenderer {
             }
         }
 
-        BufferRenderer.drawWithGlobalProgram(buffer.end());
+        buffer.drawWorld();
 
         matrices.pop();
 
-        RenderSystem.enableCull();
-        RenderSystem.depthMask(true);
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableBlend();
+        GlStateManager._enableCull();
+        GlStateManager._depthMask(true);
+        GlStateManager._enableDepthTest();
+        GlStateManager._blendFuncSeparate(
+                GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA
+        );
+        GlStateManager._disableBlend();
     }
 
     public static void renderMarkerAboveHead(
@@ -145,38 +154,39 @@ public final class CrystalRenderer {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.gameRenderer == null) return;
 
-        net.minecraft.client.render.Camera camera = mc.gameRenderer.getCamera();
+        Camera camera = mc.gameRenderer.getCamera();
 
         Vec3d targetPos = interpolatePos(entity, partialTicks);
-        Vec3d cameraPos = camera.getPos();
+        Vec3d cameraPos = camera.getCameraPos();
         float time = (mc.player.age + partialTicks) * 4.2f;
         double markerY = targetPos.y + entity.getHeight() + 0.65;
 
         matrices.push();
         matrices.translate(targetPos.x - cameraPos.x, markerY - cameraPos.y, targetPos.z - cameraPos.z);
 
-        RenderSystem.enableBlend();
-        RenderSystem.disableCull();
-        RenderSystem.depthMask(false);
-        RenderSystem.enableDepthTest();
-        RenderSystem.blendFunc(
-                GlStateManager.SrcFactor.SRC_ALPHA,
-                GlStateManager.DstFactor.ONE
+        GlStateManager._enableBlend();
+        GlStateManager._disableCull();
+        GlStateManager._depthMask(false);
+        GlStateManager._enableDepthTest();
+        GlStateManager._depthFunc(GL11.GL_LEQUAL);
+        GlStateManager._blendFuncSeparate(
+                GL11.GL_SRC_ALPHA, GL11.GL_ONE,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA
         );
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
         int glowColor = mixColor(colorA, colorB, 0.5f);
         float glowAlpha = alpha * 0.28f * glowStrength;
         float glowSize = scale * 2.6f * (0.85f + glowStrength * 0.35f);
-        drawProceduralGlow(matrices, camera, 0.0f, 0.0f, 0.0f, glowSize, glowColor, glowAlpha);
+        GlBridge.Batch glowBatch = GlBridge.Batch.posColor(GlBridge.Batch.MODE_TRIANGLES);
+        drawProceduralGlow(glowBatch, matrices, camera, 0.0f, 0.0f, 0.0f, glowSize, glowColor, glowAlpha);
+        glowBatch.drawWorld();
 
-        RenderSystem.blendFunc(
-                GlStateManager.SrcFactor.SRC_ALPHA,
-                GlStateManager.DstFactor.ONE_MINUS_SRC_ALPHA
+        GlStateManager._blendFuncSeparate(
+                GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA
         );
 
-        BufferBuilder buffer = Tessellator.getInstance()
-                .begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+        GlBridge.Batch buffer = GlBridge.Batch.posColor(GlBridge.Batch.MODE_TRIANGLES);
 
         drawCrystalMesh(
                 buffer,
@@ -192,20 +202,24 @@ public final class CrystalRenderer {
                 alpha
         );
 
-        BufferRenderer.drawWithGlobalProgram(buffer.end());
+        buffer.drawWorld();
 
         matrices.pop();
 
-        RenderSystem.enableCull();
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableBlend();
+        GlStateManager._enableCull();
+        GlStateManager._depthMask(true);
+        GlStateManager._enableDepthTest();
+        GlStateManager._blendFuncSeparate(
+                GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA
+        );
+        GlStateManager._disableBlend();
     }
 
     private static void drawProceduralGlow(
+            GlBridge.Batch bb,
             MatrixStack matrices,
-            net.minecraft.client.render.Camera camera,
+            Camera camera,
             float x, float y, float z,
             float size, int color, float alpha
     ) {
@@ -221,9 +235,6 @@ public final class CrystalRenderer {
         matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-camera.getYaw()));
         matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(camera.getPitch()));
 
-        BufferBuilder bb = Tessellator.getInstance()
-                .begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
-
         var m = matrices.peek().getPositionMatrix();
         int segments = 12;
 
@@ -236,18 +247,16 @@ public final class CrystalRenderer {
             float x2 = MathHelper.cos(angle2) * r;
             float y2 = MathHelper.sin(angle2) * r;
 
-            bb.vertex(m, 0, 0, 0).color(centerColor);
-
-            bb.vertex(m, x1, y1, 0).color(outerColor);
-            bb.vertex(m, x2, y2, 0).color(outerColor);
+            bb.vertex(m, 0, 0, 0, centerColor);
+            bb.vertex(m, x1, y1, 0, outerColor);
+            bb.vertex(m, x2, y2, 0, outerColor);
         }
 
-        BufferRenderer.drawWithGlobalProgram(bb.end());
         matrices.pop();
     }
 
     private static void drawCrystalMesh(
-            BufferBuilder buffer,
+            GlBridge.Batch buffer,
             MatrixStack matrices,
             float x, float y, float z,
             float targetCenterY,
@@ -291,22 +300,22 @@ public final class CrystalRenderer {
     }
 
     private static void tri(
-            BufferBuilder buf, MatrixStack.Entry e,
+            GlBridge.Batch buf, MatrixStack.Entry e,
             float x1,float y1,float z1,int r1,int g1,int b1,int a1,
             float x2,float y2,float z2,int r2,int g2,int b2,int a2,
             float x3,float y3,float z3,int r3,int g3,int b3,int a3
     ) {
         var m = e.getPositionMatrix();
-        buf.vertex(m,x1,y1,z1).color(r1,g1,b1,a1);
-        buf.vertex(m,x2,y2,z2).color(r2,g2,b2,a2);
-        buf.vertex(m,x3,y3,z3).color(r3,g3,b3,a3);
+        buf.vertex(m, x1, y1, z1, r1 / 255f, g1 / 255f, b1 / 255f, a1 / 255f);
+        buf.vertex(m, x2, y2, z2, r2 / 255f, g2 / 255f, b2 / 255f, a2 / 255f);
+        buf.vertex(m, x3, y3, z3, r3 / 255f, g3 / 255f, b3 / 255f, a3 / 255f);
     }
 
     public static Vec3d interpolatePos(LivingEntity e, float td) {
         return new Vec3d(
-                MathHelper.lerp(td, e.prevX, e.getX()),
-                MathHelper.lerp(td, e.prevY, e.getY()),
-                MathHelper.lerp(td, e.prevZ, e.getZ())
+                MathHelper.lerp(td, e.lastX, e.getX()),
+                MathHelper.lerp(td, e.lastY, e.getY()),
+                MathHelper.lerp(td, e.lastZ, e.getZ())
         );
     }
 

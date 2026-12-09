@@ -20,11 +20,20 @@ public abstract class MinecraftClientPvPSaveMixin {
         }
     }
 
-    @Inject(method = "disconnect()V", at = @At("HEAD"), cancellable = true)
-    private void enough$confirmDisconnect(CallbackInfo ci) {
+    @Inject(method = "disconnectWithSavingScreen", at = @At("HEAD"), cancellable = true)
+    private void enough$confirmDisconnectSaving(CallbackInfo ci) {
         MinecraftClient client = (MinecraftClient) (Object) this;
         Screen previous = client.currentScreen;
-        if (PvPSave.requestExit(previous, client::disconnect)) {
+        if (PvPSave.requestExit(previous, client::disconnectWithSavingScreen)) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "disconnectWithProgressScreen()V", at = @At("HEAD"), cancellable = true)
+    private void enough$confirmDisconnectProgress(CallbackInfo ci) {
+        MinecraftClient client = (MinecraftClient) (Object) this;
+        Screen previous = client.currentScreen;
+        if (PvPSave.requestExit(previous, client::disconnectWithProgressScreen)) {
             ci.cancel();
         }
     }

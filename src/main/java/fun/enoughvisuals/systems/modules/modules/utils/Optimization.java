@@ -72,6 +72,12 @@ public final class Optimization extends Module {
         entityDistance.visibleWhen(minecraftSettings::get);
         particleDistance.visibleWhen(limitParticles::get);
         particleCap.visibleWhen(limitParticles::get);
+
+        minecraftSettings.onChange((o, n) -> { if (isEnabled()) applyMinecraftSettings(); });
+        chunkDistance.onChange((o, n) -> { if (isEnabled()) applyMinecraftSettings(); });
+        fastGraphics.onChange((o, n) -> { if (isEnabled()) applyMinecraftSettings(); });
+        minimalParticles.onChange((o, n) -> { if (isEnabled()) applyMinecraftSettings(); });
+        entityDistance.onChange((o, n) -> { if (isEnabled()) applyMinecraftSettings(); });
     }
 
     @Override
@@ -96,7 +102,6 @@ public final class Optimization extends Module {
     public void onTick() {
         tickCounter++;
         currentParticleCount = 0;
-        if (tickCounter % 20 == 0) applyMinecraftSettings();
         if (threadBoost.get()) {
             if (renderThread == null) applyThreadBoost();
             else if (tickCounter % 100 == 0) tuneWorkerThreads();
@@ -148,7 +153,7 @@ public final class Optimization extends Module {
         if (originalMaxFps == null) originalMaxFps = mc.options.getMaxFps().getValue();
         if (originalRawMouse == null) originalRawMouse = mc.options.getRawMouseInput().getValue();
         if (originalVsync == null) originalVsync = mc.options.getEnableVsync().getValue();
-        if (originalGraphicsMode == null) originalGraphicsMode = mc.options.getGraphicsMode().getValue();
+        if (originalGraphicsMode == null) originalGraphicsMode = mc.options.getPreset().getValue();
         if (originalParticlesMode == null) originalParticlesMode = mc.options.getParticles().getValue();
         if (originalEntityDistance == null) originalEntityDistance = mc.options.getEntityDistanceScaling().getValue();
     }
@@ -172,10 +177,6 @@ public final class Optimization extends Module {
             }
             if (fastGraphics.get()) {
                 if (mc.options.getAo().getValue()) mc.options.getAo().setValue(false);
-                if (mc.options.getGraphicsMode().getValue() != GraphicsMode.FAST) {
-                    mc.options.getGraphicsMode().setValue(GraphicsMode.FAST);
-                    reloadRenderer = true;
-                }
             }
             if (minimalParticles.get() && mc.options.getParticles().getValue() != ParticlesMode.MINIMAL) {
                 mc.options.getParticles().setValue(ParticlesMode.MINIMAL);
@@ -200,10 +201,6 @@ public final class Optimization extends Module {
         if (originalMaxFps != null) mc.options.getMaxFps().setValue(originalMaxFps);
         if (originalRawMouse != null) mc.options.getRawMouseInput().setValue(originalRawMouse);
         if (originalVsync != null) mc.options.getEnableVsync().setValue(originalVsync);
-        if (originalGraphicsMode != null) {
-            mc.options.getGraphicsMode().setValue(originalGraphicsMode);
-            reloadRenderer = true;
-        }
         if (originalParticlesMode != null) mc.options.getParticles().setValue(originalParticlesMode);
         if (originalEntityDistance != null) mc.options.getEntityDistanceScaling().setValue(originalEntityDistance);
         if (reloadRenderer && mc.worldRenderer != null) mc.worldRenderer.reload();

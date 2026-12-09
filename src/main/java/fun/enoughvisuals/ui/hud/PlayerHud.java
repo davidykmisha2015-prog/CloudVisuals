@@ -14,7 +14,6 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.util.Identifier;
-import org.joml.Quaternionf;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -130,12 +129,12 @@ public final class PlayerHud extends HudElement {
                                            float size, float alpha) {
         float centerX = x + size * 0.5f;
         float centerY = y + size * 0.5f;
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(centerX, centerY, 0f);
-        ctx.getMatrices().multiply(new Quaternionf().rotateZ((float) Math.PI));
-        ctx.getMatrices().translate(-centerX, -centerY, 0f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(centerX, centerY);
+        ctx.getMatrices().rotate((float) Math.PI);
+        ctx.getMatrices().translate(-centerX, -centerY);
         drawControl(ctx, icon, x, y, size, alpha);
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 
     private static void drawMarquee(DrawContext ctx, String value, float x, float y, float width,
@@ -200,7 +199,9 @@ public final class PlayerHud extends HudElement {
             NativeImage image = readArtworkImage(artwork);
             if (image == null) return;
             Identifier next = Identifier.of("enough", "dynamic/hud_player_" + (++artworkCounter));
-            client.getTextureManager().registerTexture(next, new NativeImageBackedTexture(image));
+            int labelId = artworkCounter;
+            client.getTextureManager().registerTexture(next,
+                    new NativeImageBackedTexture(() -> "enough_player_art_" + labelId, image));
             if (artworkId != null) client.getTextureManager().destroyTexture(artworkId);
             artworkId = next;
             artworkHash = hash;

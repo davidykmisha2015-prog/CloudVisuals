@@ -5,7 +5,6 @@ import fun.enoughvisuals.utils.render.RenderUtil;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.util.Identifier;
-import org.joml.Quaternionf;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -119,13 +118,13 @@ public abstract class HudElement {
         float finalScale = scale * runtimeScale;
         float hudScale = hudScale();
 
-        ctx.getMatrices().push();
-        ctx.getMatrices().scale(hudScale, hudScale, 1f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().scale(hudScale, hudScale);
         float previousScissorScale = setActiveScissorScale(hudScale);
-        ctx.getMatrices().translate(centerX, centerY, 0);
-        ctx.getMatrices().multiply(new Quaternionf().rotateZ((float) Math.toRadians(tiltAnimDeg)));
-        ctx.getMatrices().scale(finalScale, finalScale, 1f);
-        ctx.getMatrices().translate(-centerX, -centerY, 0);
+        ctx.getMatrices().translate(centerX, centerY);
+        ctx.getMatrices().rotate((float) Math.toRadians(tiltAnimDeg));
+        ctx.getMatrices().scale(finalScale, finalScale);
+        ctx.getMatrices().translate(-centerX, -centerY);
 
         boolean clipElement = removeTime >= 0L;
         try {
@@ -138,7 +137,7 @@ public abstract class HudElement {
                 RenderUtil.disableScissor();
             }
             setActiveScissorScale(previousScissorScale);
-            ctx.getMatrices().pop();
+            ctx.getMatrices().popMatrix();
         }
     }
 
@@ -193,18 +192,18 @@ public abstract class HudElement {
         float centerY = renderY + height * 0.5f;
         float hudScale = hudScale();
 
-        ctx.getMatrices().push();
-        ctx.getMatrices().scale(hudScale, hudScale, 1f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().scale(hudScale, hudScale);
         float previousScissorScale = setActiveScissorScale(hudScale);
-        ctx.getMatrices().translate(centerX, centerY, 0);
-        ctx.getMatrices().multiply(new Quaternionf().rotateZ((float) Math.toRadians(tiltAnimDeg)));
-        ctx.getMatrices().translate(-centerX, -centerY, 0);
+        ctx.getMatrices().translate(centerX, centerY);
+        ctx.getMatrices().rotate((float) Math.toRadians(tiltAnimDeg));
+        ctx.getMatrices().translate(-centerX, -centerY);
 
         try {
             renderContent(ctx, x, renderY, width, height, delta, alpha);
         } finally {
             setActiveScissorScale(previousScissorScale);
-            ctx.getMatrices().pop();
+            ctx.getMatrices().popMatrix();
         }
     }
 

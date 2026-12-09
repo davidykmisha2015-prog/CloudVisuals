@@ -9,9 +9,11 @@ import fun.enoughvisuals.ui.mainmenu.MenuBackgroundPreviewCache;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
 import fun.enoughvisuals.utils.font.SolarIcons;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.sound.EnoughSoundPlayer;
 import fun.enoughvisuals.utils.system.ClientLanguage;
+import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
@@ -90,9 +92,8 @@ public final class BackgroundPickerScreen extends Screen {
         }
         renderHeader(ctx, l, mouseX, mouseY, panelAlpha);
 
-        ctx.draw();
-        ctx.enableScissor(Math.round(l.listX), Math.round(l.listY),
-                Math.round(l.listX + l.listW), Math.round(l.listY + l.listH));
+        GlBridge.flushGui();
+        RenderUtil.enableScissor(l.listX, l.listY, l.listW, l.listH);
         List<Entry> entries = MenuBackgroundManager.ENTRIES;
         for (int i = 0; i < entries.size(); i++) {
             Entry entry = entries.get(i);
@@ -113,8 +114,8 @@ public final class BackgroundPickerScreen extends Screen {
                     hover.get(entry).value(), stagger * panelAlpha);
         }
         renderFooter(ctx, l, scroll, panelAlpha);
-        ctx.draw();
-        ctx.disableScissor();
+        GlBridge.flushGui();
+        RenderUtil.disableScissor();
         renderScrollbar(ctx, l, scroll, panelAlpha);
     }
 
@@ -131,17 +132,17 @@ public final class BackgroundPickerScreen extends Screen {
         closeHover.setTarget(over ? 1f : 0f);
         float hoverValue = closeHover.value();
         float grow = 1f + hoverValue * 0.045f;
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(bx + size * 0.5f, by + size * 0.5f, 0f);
-        ctx.getMatrices().scale(grow, grow, 1f);
-        ctx.getMatrices().translate(-(bx + size * 0.5f), -(by + size * 0.5f), 0f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(bx + size * 0.5f, by + size * 0.5f);
+        ctx.getMatrices().scale(grow, grow);
+        ctx.getMatrices().translate(-(bx + size * 0.5f), -(by + size * 0.5f));
         RenderUtil.drawRoundedRect(ctx, bx, by, size, size, size * 0.5f,
                 RenderUtil.withAlpha(RenderUtil.lerpColor(0xFF222126, 0xFF302E36, hoverValue), alpha));
         float iconSize = 7.5f;
         float iconY = by + (size - CustomFontRenderer.getTextHeight(iconSize, FontWeight.SOLAR_ICONS)) * 0.5f;
         CustomFontRenderer.drawCenteredText(ctx, SolarIcons.CLOSE, bx + size * 0.5f, iconY, iconSize,
                 RenderUtil.withAlpha(TEXT, alpha * (0.82f + hoverValue * 0.18f)), FontWeight.SOLAR_ICONS);
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 
     private void renderCard(DrawContext ctx, Entry entry, int index, float x, float y, float w, float h,
@@ -235,7 +236,10 @@ public final class BackgroundPickerScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(Click click, boolean doubled) {
+        double mouseX = click.x();
+        double mouseY = click.y();
+        int button = click.button();
         if (button != 0 || closing) return true;
         Layout l = layout().offsetY((1f - reveal()) * 11f);
         if (inside(mouseX, mouseY, l.x + l.w - 29, l.y + 11.5f, 17, 17)) {

@@ -1,6 +1,5 @@
 package fun.enoughvisuals.ui.hud;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import fun.enoughvisuals.systems.hud.HudDesign;
 import fun.enoughvisuals.systems.hud.HudElement;
 import fun.enoughvisuals.systems.modules.modules.utils.NameProtect;
@@ -9,6 +8,7 @@ import fun.enoughvisuals.systems.modules.settings.SliderSetting;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
 import fun.enoughvisuals.utils.font.HudIcons;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.render.images.Draw;
 import net.minecraft.client.MinecraftClient;
@@ -16,6 +16,7 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
@@ -31,7 +32,6 @@ import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -105,7 +105,7 @@ public final class TargetHud extends HudElement {
         float previousExponent = RenderUtil.pushSquircleExponent(HudDesign.rounderHudExponent());
         try {
             if (displayTarget instanceof AbstractClientPlayerEntity player) {
-                Draw.imagePlayerHeadRounded(ctx, player.getSkinTextures().texture(),
+                Draw.imagePlayerHeadRounded(ctx, player.getSkin().body().texturePath(),
                         imageX, imageY, imageSize, imageRadius, alpha);
             } else {
                 RenderUtil.drawRoundedTextureShader(ctx, MOB_ICON,
@@ -158,11 +158,10 @@ public final class TargetHud extends HudElement {
         List<ItemStack> slots = new ArrayList<>(6);
         slots.add(displayTarget.getMainHandStack());
         slots.add(displayTarget.getOffHandStack());
-        List<ItemStack> armor = new ArrayList<>();
-        displayTarget.getArmorItems().forEach(armor::add);
-        Collections.reverse(armor); // helmet, chestplate, leggings, boots
-        while (armor.size() < 4) armor.add(ItemStack.EMPTY);
-        slots.addAll(armor.subList(0, 4));
+        slots.add(displayTarget.getEquippedStack(EquipmentSlot.HEAD));
+        slots.add(displayTarget.getEquippedStack(EquipmentSlot.CHEST));
+        slots.add(displayTarget.getEquippedStack(EquipmentSlot.LEGS));
+        slots.add(displayTarget.getEquippedStack(EquipmentSlot.FEET));
 
         for (int i = 0; i < slots.size(); i++) {
             int column = i < 2 ? i : i - 2;
@@ -181,16 +180,13 @@ public final class TargetHud extends HudElement {
 
     private static void drawItem(DrawContext ctx, ItemStack stack, float x, float y,
                                  float size, float alpha) {
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(x, y, 70f);
-        ctx.getMatrices().scale(size / 16f, size / 16f, 1f);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
+        if (alpha <= 0.05f) return;
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(x, y);
+        ctx.getMatrices().scale(size / 16f, size / 16f);
         ctx.drawItem(stack, 0, 0);
-        ctx.draw();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-        ctx.getMatrices().pop();
+        GlBridge.flushGui();
+        ctx.getMatrices().popMatrix();
     }
 
     private static void drawVerticalDivider(DrawContext ctx, float x, float y, float height, float alpha) {
@@ -265,7 +261,7 @@ public final class TargetHud extends HudElement {
 
     private Float readScoreboardHealth(PlayerEntity player) {
         try {
-            Scoreboard scoreboard = player.getScoreboard();
+            Scoreboard scoreboard = player.getEntityWorld().getScoreboard();
             ScoreboardObjective objective = scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.BELOW_NAME);
             if (objective == null) return null;
             ReadableScoreboardScore score = scoreboard.getScore((ScoreHolder) player, objective);

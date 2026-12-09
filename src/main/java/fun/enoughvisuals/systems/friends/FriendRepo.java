@@ -333,7 +333,7 @@ public final class FriendRepo {
 
         return client.getNetworkHandler().getPlayerList().stream()
                 .map(PlayerListEntry::getProfile)
-                .map(profile -> profile.getName())
+                .map(profile -> profile.name())
                 .filter(name -> name != null && !name.isBlank())
                 .filter(name -> client.player == null || !name.equalsIgnoreCase(client.player.getName().getString()))
                 .distinct()

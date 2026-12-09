@@ -1,7 +1,6 @@
 package fun.enoughvisuals.systems.modules.modules.visual;
 
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.modules.Module;
 import fun.enoughvisuals.systems.modules.api.Category;
 import fun.enoughvisuals.systems.modules.api.Register;
@@ -10,16 +9,11 @@ import fun.enoughvisuals.systems.modules.settings.BooleanSetting;
 import fun.enoughvisuals.systems.modules.settings.ModeSetting;
 import fun.enoughvisuals.systems.modules.settings.SliderSetting;
 import fun.enoughvisuals.utils.render.CrystalRenderer;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.render.TargetSoulRenderer;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.minecraft.client.gl.ShaderProgramKeys;
-import net.minecraft.client.render.BufferBuilder;
-import net.minecraft.client.render.BufferRenderer;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.Tessellator;
-import net.minecraft.client.render.VertexFormat;
-import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
@@ -281,7 +275,7 @@ public class TargetESP extends Module {
     }
 
     private void doRender(WorldRenderContext ctx) {
-        MatrixStack ms = ctx.matrixStack();
+        MatrixStack ms = ctx.matrices();
         if (ms == null) return;
 
         float frameDelta = RenderUtil.getFrameDelta();
@@ -295,7 +289,7 @@ public class TargetESP extends Module {
             }
         }
 
-        float tickDelta = mc.getRenderTickCounter().getTickDelta(true);
+        float tickDelta = mc.getRenderTickCounter().getTickProgress(true);
         float targetFlash = System.currentTimeMillis() < hitFlashUntilMs ? 1f : 0f;
         hitFlash = RenderUtil.animate(hitFlash, targetFlash, 0.22f, frameDelta);
         updateCubeRotation();
@@ -346,14 +340,14 @@ public class TargetESP extends Module {
 
     private void renderSquare(WorldRenderContext ctx, LivingEntity entity, Identifier texture,
                               float alpha, float tickDelta, float flash) {
-        MatrixStack matrices = ctx.matrixStack();
-        Camera camera = ctx.camera();
+        MatrixStack matrices = ctx.matrices();
+        Camera camera = mc.gameRenderer != null ? mc.gameRenderer.getCamera() : null;
         if (matrices == null || camera == null || alpha <= 0.01f) return;
 
-        Vec3d cameraPos = camera.getPos();
-        double worldX = MathHelper.lerp(tickDelta, entity.prevX, entity.getX());
-        double worldY = MathHelper.lerp(tickDelta, entity.prevY, entity.getY()) + entity.getHeight() * 0.52;
-        double worldZ = MathHelper.lerp(tickDelta, entity.prevZ, entity.getZ());
+        Vec3d cameraPos = camera.getCameraPos();
+        double worldX = MathHelper.lerp(tickDelta, entity.lastX, entity.getX());
+        double worldY = MathHelper.lerp(tickDelta, entity.lastY, entity.getY()) + entity.getHeight() * 0.52;
+        double worldZ = MathHelper.lerp(tickDelta, entity.lastZ, entity.getZ());
         double x = worldX - cameraPos.x;
         double y = worldY - cameraPos.y;
         double z = worldZ - cameraPos.z;
@@ -380,13 +374,11 @@ public class TargetESP extends Module {
         float b = MathHelper.lerp(redMix, baseB, 0.12f);
         float a = Math.max(0f, Math.min(1f, alpha)) * 0.92f * baseA;
 
-        RenderSystem.enableBlend();
-        RenderSystem.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        RenderSystem.disableCull();
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GlStateManager._disableCull();
         applyTargetDepth();
-        RenderSystem.depthMask(false);
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_TEX_COLOR);
-        RenderSystem.setShaderTexture(0, texture);
+        GlStateManager._depthMask(false);
 
         matrices.push();
         matrices.translate(x, y, z);
@@ -394,27 +386,26 @@ public class TargetESP extends Module {
         matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rotation));
 
         Matrix4f matrix = matrices.peek().getPositionMatrix();
-        BufferBuilder buffer = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
-        buffer.vertex(matrix, -half, -half, 0f).texture(0f, 1f).color(r, g, b, a);
-        buffer.vertex(matrix, half, -half, 0f).texture(1f, 1f).color(r, g, b, a);
-        buffer.vertex(matrix, half, half, 0f).texture(1f, 0f).color(r, g, b, a);
-        buffer.vertex(matrix, -half, half, 0f).texture(0f, 0f).color(r, g, b, a);
-        BufferRenderer.drawWithGlobalProgram(buffer.end());
+        GlBridge.Batch buffer = GlBridge.Batch.posTexColor(GlBridge.Batch.MODE_QUADS);
+        buffer.vertex(matrix, -half, -half, 0f, 0f, 1f, r, g, b, a);
+        buffer.vertex(matrix, half, -half, 0f, 1f, 1f, r, g, b, a);
+        buffer.vertex(matrix, half, half, 0f, 1f, 0f, r, g, b, a);
+        buffer.vertex(matrix, -half, half, 0f, 0f, 0f, r, g, b, a);
+        buffer.drawWorld(texture);
         matrices.pop();
 
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        GlStateManager._depthMask(true);
+        GlStateManager._enableDepthTest();
+        GlStateManager._enableCull();
+        GlStateManager._disableBlend();
     }
 
     private void applyTargetDepth() {
         if (throughWalls.get()) {
-            RenderSystem.disableDepthTest();
+            GlStateManager._disableDepthTest();
         } else {
-            RenderSystem.enableDepthTest();
-            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+            GlStateManager._enableDepthTest();
+            GlStateManager._depthFunc(GL11.GL_LEQUAL);
         }
     }
 
@@ -541,14 +532,14 @@ public class TargetESP extends Module {
     }
 
     private void renderTargetCube(WorldRenderContext ctx, LivingEntity entity, float alpha, float tickDelta, float flash, int color) {
-        MatrixStack matrices = ctx.matrixStack();
-        Camera camera = ctx.camera();
+        MatrixStack matrices = ctx.matrices();
+        Camera camera = mc.gameRenderer != null ? mc.gameRenderer.getCamera() : null;
         if (matrices == null || camera == null || alpha <= 0.01f) return;
 
-        Vec3d cameraPos = camera.getPos();
-        double x = MathHelper.lerp(tickDelta, entity.prevX, entity.getX()) - cameraPos.x;
-        double y = MathHelper.lerp(tickDelta, entity.prevY, entity.getY()) + entity.getHeight() * 0.52 - cameraPos.y;
-        double z = MathHelper.lerp(tickDelta, entity.prevZ, entity.getZ()) - cameraPos.z;
+        Vec3d cameraPos = camera.getCameraPos();
+        double x = MathHelper.lerp(tickDelta, entity.lastX, entity.getX()) - cameraPos.x;
+        double y = MathHelper.lerp(tickDelta, entity.lastY, entity.getY()) + entity.getHeight() * 0.52 - cameraPos.y;
+        double z = MathHelper.lerp(tickDelta, entity.lastZ, entity.getZ()) - cameraPos.z;
 
         float redMix = MathHelper.clamp(flash, 0f, 1f);
         float half = CUBE_HALF_SIZE;
@@ -564,10 +555,10 @@ public class TargetESP extends Module {
         float a = MathHelper.clamp(alpha, 0f, 1f) * baseA;
         float[] edge = new float[]{Math.min(1f, r * 1.55f), Math.min(1f, g * 1.55f), Math.min(1f, b * 1.55f), a * 0.92f};
 
-        RenderSystem.enableBlend();
-        RenderSystem.disableCull();
+        GlStateManager._enableBlend();
+        GlStateManager._disableCull();
         applyTargetDepth();
-        RenderSystem.depthMask(false);
+        GlStateManager._depthMask(false);
 
         matrices.push();
         matrices.translate(x, y, z);
@@ -576,23 +567,22 @@ public class TargetESP extends Module {
         matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(cubeRotationZ));
 
         Matrix4f matrix = matrices.peek().getPositionMatrix();
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
-        RenderSystem.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        BufferBuilder bars = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GlBridge.Batch bars = GlBridge.Batch.posColor(GlBridge.Batch.MODE_QUADS);
         cubeCornerBars(bars, matrix, -half, -half, -half, half, half, half, corner, thickness, edge);
-        BufferRenderer.drawWithGlobalProgram(bars.end());
+        bars.drawWorld();
 
         matrices.pop();
 
-        RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
         renderCubeGlowBars(matrices, camera, x, y, z, half, corner, r, g, b, a, redMix);
 
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        GlStateManager._depthMask(true);
+        GlStateManager._enableDepthTest();
+        GlStateManager._enableCull();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GlStateManager._disableBlend();
     }
 
     private void renderCubeGlowBars(MatrixStack matrices, Camera camera,
@@ -602,9 +592,7 @@ public class TargetESP extends Module {
         float glowAlpha = alpha * (0.23f + flash * 0.11f);
         if (glowAlpha <= 0.004f) return;
 
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_TEX_COLOR);
-        RenderSystem.setShaderTexture(0, BLOOM_TEXTURE);
-        BufferBuilder glow = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
+        GlBridge.Batch glow = GlBridge.Batch.posTexColor(GlBridge.Batch.MODE_QUADS);
         for (int ix = -1; ix <= 1; ix += 2) {
             float x = ix * half;
             float xInner = x - ix * length;
@@ -623,10 +611,10 @@ public class TargetESP extends Module {
                 }
             }
         }
-        BufferRenderer.drawWithGlobalProgram(glow.end());
+        glow.drawWorld(BLOOM_TEXTURE);
     }
 
-    private void appendBloomSegment(BufferBuilder buffer, MatrixStack matrices, Camera camera,
+    private void appendBloomSegment(GlBridge.Batch buffer, MatrixStack matrices, Camera camera,
                                     double centerX, double centerY, double centerZ,
                                     float x1, float y1, float z1,
                                     float x2, float y2, float z2,
@@ -670,7 +658,7 @@ public class TargetESP extends Module {
         return new Vec3d(px2, py3, pz3);
     }
 
-    private void appendCubeGlowPoint(BufferBuilder buffer, MatrixStack matrices, Camera camera, double x, double y, double z,
+    private void appendCubeGlowPoint(GlBridge.Batch buffer, MatrixStack matrices, Camera camera, double x, double y, double z,
                                      float size, float r, float g, float b, float alpha) {
         if (alpha <= 0.004f) return;
 
@@ -680,10 +668,10 @@ public class TargetESP extends Module {
         matrices.multiply(camera.getRotation());
 
         Matrix4f matrix = matrices.peek().getPositionMatrix();
-        buffer.vertex(matrix, -h, -h, 0f).texture(0f, 1f).color(r, g, b, alpha);
-        buffer.vertex(matrix, h, -h, 0f).texture(1f, 1f).color(r, g, b, alpha);
-        buffer.vertex(matrix, h, h, 0f).texture(1f, 0f).color(r, g, b, alpha);
-        buffer.vertex(matrix, -h, h, 0f).texture(0f, 0f).color(r, g, b, alpha);
+        buffer.vertex(matrix, -h, -h, 0f, 0f, 1f, r, g, b, alpha);
+        buffer.vertex(matrix, h, -h, 0f, 1f, 1f, r, g, b, alpha);
+        buffer.vertex(matrix, h, h, 0f, 1f, 0f, r, g, b, alpha);
+        buffer.vertex(matrix, -h, h, 0f, 0f, 0f, r, g, b, alpha);
 
         matrices.pop();
     }
@@ -817,29 +805,28 @@ public class TargetESP extends Module {
 
     private void renderCubeShards(WorldRenderContext ctx, int color) {
         if (cubeShards.isEmpty()) return;
-        MatrixStack matrices = ctx.matrixStack();
-        Camera camera = ctx.camera();
+        MatrixStack matrices = ctx.matrices();
+        Camera camera = mc.gameRenderer != null ? mc.gameRenderer.getCamera() : null;
         if (matrices == null || camera == null) return;
 
-        Vec3d cam = camera.getPos();
+        Vec3d cam = camera.getCameraPos();
 
-        RenderSystem.enableBlend();
-        RenderSystem.disableCull();
+        GlStateManager._enableBlend();
+        GlStateManager._disableCull();
         applyTargetDepth();
-        RenderSystem.depthMask(false);
+        GlStateManager._depthMask(false);
 
-        RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
         renderShardBlooms(matrices, camera, cam);
 
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
-        RenderSystem.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        BufferBuilder core = null;
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GlBridge.Batch core = null;
         for (CubeShard shard : cubeShards) {
             float progress = MathHelper.clamp(shard.age / shard.life, 0f, 1f);
             float alpha = MathHelper.clamp((1f - progress) / 0.42f, 0f, 1f);
             if (alpha <= 0.01f) continue;
             if (core == null) {
-                core = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+                core = GlBridge.Batch.posColor(GlBridge.Batch.MODE_QUADS);
             }
             float r = ((shard.rgb >> 16) & 0xFF) / 255f;
             float g = ((shard.rgb >> 8) & 0xFF) / 255f;
@@ -855,27 +842,25 @@ public class TargetESP extends Module {
             renderShardBar(core, matrices.peek().getPositionMatrix(), shard, shard.thickness, colorCore);
             matrices.pop();
         }
-        if (core != null) {
-            BufferRenderer.drawWithGlobalProgram(core.end());
+        if (core != null && !core.isEmpty()) {
+            core.drawWorld();
         }
 
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        GlStateManager._depthMask(true);
+        GlStateManager._enableDepthTest();
+        GlStateManager._enableCull();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GlStateManager._disableBlend();
     }
 
     private void renderShardBlooms(MatrixStack matrices, Camera camera, Vec3d cam) {
-        BufferBuilder glow = null;
+        GlBridge.Batch glow = null;
         for (CubeShard shard : cubeShards) {
             float progress = MathHelper.clamp(shard.age / shard.life, 0f, 1f);
             float alpha = MathHelper.clamp((1f - progress) / 0.42f, 0f, 1f) * 0.18f;
             if (alpha <= 0.004f) continue;
             if (glow == null) {
-                RenderSystem.setShader(ShaderProgramKeys.POSITION_TEX_COLOR);
-                RenderSystem.setShaderTexture(0, BLOOM_TEXTURE);
-                glow = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
+                glow = GlBridge.Batch.posTexColor(GlBridge.Batch.MODE_QUADS);
             }
 
             float r = ((shard.rgb >> 16) & 0xFF) / 255f;
@@ -885,12 +870,12 @@ public class TargetESP extends Module {
             appendShardBloom(glow, matrices, camera, pos, shard, r, g, b, alpha);
         }
 
-        if (glow != null) {
-            BufferRenderer.drawWithGlobalProgram(glow.end());
+        if (glow != null && !glow.isEmpty()) {
+            glow.drawWorld(BLOOM_TEXTURE);
         }
     }
 
-    private void appendShardBloom(BufferBuilder glow, MatrixStack matrices, Camera camera, Vec3d pos, CubeShard shard,
+    private void appendShardBloom(GlBridge.Batch glow, MatrixStack matrices, Camera camera, Vec3d pos, CubeShard shard,
                                   float r, float g, float b, float alpha) {
         float halfLength = shard.length * 0.5f;
         float x1 = shard.axis == 0 ? -halfLength : 0f;
@@ -904,7 +889,7 @@ public class TargetESP extends Module {
                 shard.rotationX, shard.rotationY, shard.rotationZ, shard.thickness * 5.2f, r, g, b, alpha, true);
     }
 
-    private void renderShardBar(BufferBuilder buffer, Matrix4f matrix, CubeShard shard, float thickness, float[] color) {
+    private void renderShardBar(GlBridge.Batch buffer, Matrix4f matrix, CubeShard shard, float thickness, float[] color) {
         float halfThickness = thickness * 0.5f;
         float halfLength = shard.length * 0.5f;
         if (shard.axis == 0) {
@@ -916,7 +901,7 @@ public class TargetESP extends Module {
         }
     }
 
-    private void cubeCornerBars(BufferBuilder buffer, Matrix4f matrix,
+    private void cubeCornerBars(GlBridge.Batch buffer, Matrix4f matrix,
                                 float x1, float y1, float z1,
                                 float x2, float y2, float z2,
                                 float length, float thickness, float[] color) {
@@ -940,19 +925,19 @@ public class TargetESP extends Module {
         }
     }
 
-    private void cubeBarX(BufferBuilder buffer, Matrix4f matrix, float fromX, float toX, float y, float z, float h, float[] color) {
+    private void cubeBarX(GlBridge.Batch buffer, Matrix4f matrix, float fromX, float toX, float y, float z, float h, float[] color) {
         cubeBox(buffer, matrix, Math.min(fromX, toX), y - h, z - h, Math.max(fromX, toX), y + h, z + h, color);
     }
 
-    private void cubeBarY(BufferBuilder buffer, Matrix4f matrix, float x, float fromY, float toY, float z, float h, float[] color) {
+    private void cubeBarY(GlBridge.Batch buffer, Matrix4f matrix, float x, float fromY, float toY, float z, float h, float[] color) {
         cubeBox(buffer, matrix, x - h, Math.min(fromY, toY), z - h, x + h, Math.max(fromY, toY), z + h, color);
     }
 
-    private void cubeBarZ(BufferBuilder buffer, Matrix4f matrix, float x, float y, float fromZ, float toZ, float h, float[] color) {
+    private void cubeBarZ(GlBridge.Batch buffer, Matrix4f matrix, float x, float y, float fromZ, float toZ, float h, float[] color) {
         cubeBox(buffer, matrix, x - h, y - h, Math.min(fromZ, toZ), x + h, y + h, Math.max(fromZ, toZ), color);
     }
 
-    private void cubeBox(BufferBuilder buffer, Matrix4f matrix, float x1, float y1, float z1, float x2, float y2, float z2, float[] color) {
+    private void cubeBox(GlBridge.Batch buffer, Matrix4f matrix, float x1, float y1, float z1, float x2, float y2, float z2, float[] color) {
         cubeQuad(buffer, matrix, x1, y2, z1, x1, y2, z2, x2, y2, z2, x2, y2, z1, color);
         cubeQuad(buffer, matrix, x1, y1, z1, x2, y1, z1, x2, y1, z2, x1, y1, z2, color);
         cubeQuad(buffer, matrix, x1, y1, z1, x1, y2, z1, x2, y2, z1, x2, y1, z1, color);
@@ -961,16 +946,16 @@ public class TargetESP extends Module {
         cubeQuad(buffer, matrix, x2, y1, z1, x2, y2, z1, x2, y2, z2, x2, y1, z2, color);
     }
 
-    private void cubeQuad(BufferBuilder buffer, Matrix4f matrix,
+    private void cubeQuad(GlBridge.Batch buffer, Matrix4f matrix,
                           float x1, float y1, float z1,
                           float x2, float y2, float z2,
                           float x3, float y3, float z3,
                           float x4, float y4, float z4,
                           float[] color) {
-        buffer.vertex(matrix, x1, y1, z1).color(color[0], color[1], color[2], color[3]);
-        buffer.vertex(matrix, x2, y2, z2).color(color[0], color[1], color[2], color[3]);
-        buffer.vertex(matrix, x3, y3, z3).color(color[0], color[1], color[2], color[3]);
-        buffer.vertex(matrix, x4, y4, z4).color(color[0], color[1], color[2], color[3]);
+        buffer.vertex(matrix, x1, y1, z1, color[0], color[1], color[2], color[3]);
+        buffer.vertex(matrix, x2, y2, z2, color[0], color[1], color[2], color[3]);
+        buffer.vertex(matrix, x3, y3, z3, color[0], color[1], color[2], color[3]);
+        buffer.vertex(matrix, x4, y4, z4, color[0], color[1], color[2], color[3]);
     }
 
     private LivingEntity findTarget() {

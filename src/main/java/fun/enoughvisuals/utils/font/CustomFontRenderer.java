@@ -4,37 +4,36 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.mojang.blaze3d.systems.RenderSystem;
-import fun.enoughvisuals.mixins.accessors.ShaderProgramAccessor;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.modules.modules.utils.NameProtect;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.system.ClientLanguage;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.Defines;
-import net.minecraft.client.gl.GlUniform;
-import net.minecraft.client.gl.ShaderProgram;
-import net.minecraft.client.gl.ShaderProgramKey;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.BufferBuilder;
-import net.minecraft.client.render.BufferRenderer;
-import net.minecraft.client.render.Tessellator;
-import net.minecraft.client.render.VertexFormat;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.client.texture.AbstractTexture;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
+import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.FloatBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 public class CustomFontRenderer {
 
@@ -205,20 +204,21 @@ public class CustomFontRenderer {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("EnoughVisuals/Font");
     private static final Map<FontWeight, MsdfAtlas> ATLASES = new EnumMap<>(FontWeight.class);
+    private static final Set<Integer> FILTERED_TEXTURES = new HashSet<>();
     private static boolean initialized = false;
     private static boolean failedInit = false;
-    private static ShaderProgramKey msdfShaderKey;
+    private static int msdfProgram = 0;
+    private static boolean msdfProgramFailed = false;
+    private static int locProjMat = -1, locModelViewMat = -1, locSampler0 = -1;
+    private static int locColor = -1, locPxRange = -1, locMtsdf = -1, locIconAtlas = -1, locClipFade = -1;
+    private static int textVao = 0, textVbo = 0;
+    private static FloatBuffer textFloatBuf = BufferUtils.createFloatBuffer(8192);
+    private static float[] textScratch = new float[8192];
 
     public static void init() {
         if (initialized || failedInit) return;
 
         try {
-            msdfShaderKey = new ShaderProgramKey(
-                    Identifier.of("enough", "core/enough_msdf"),
-                    VertexFormats.POSITION_TEXTURE,
-                    Defines.EMPTY
-            );
-
             for (FontWeight weight : FontWeight.values()) {
                 MsdfAtlas atlas = loadAtlas(weight);
                 if (atlas == null) {
@@ -237,6 +237,102 @@ public class CustomFontRenderer {
             failedInit = true;
             ATLASES.clear();
         }
+    }
+
+    private static boolean ensureMsdfProgram() {
+        if (msdfProgram != 0) return true;
+        if (msdfProgramFailed) return false;
+        try {
+            msdfProgram = GlBridge.compileProgram(
+                    "/assets/enough/shaders/core/enough_msdf.vsh",
+                    "/assets/enough/shaders/core/enough_msdf.fsh",
+                    "Position", "UV0");
+            locProjMat = GL20.glGetUniformLocation(msdfProgram, "ProjMat");
+            locModelViewMat = GL20.glGetUniformLocation(msdfProgram, "ModelViewMat");
+            locSampler0 = GL20.glGetUniformLocation(msdfProgram, "Sampler0");
+            locColor = GL20.glGetUniformLocation(msdfProgram, "uColor");
+            locPxRange = GL20.glGetUniformLocation(msdfProgram, "uPxRange");
+            locMtsdf = GL20.glGetUniformLocation(msdfProgram, "uMtsdf");
+            locIconAtlas = GL20.glGetUniformLocation(msdfProgram, "uIconAtlas");
+            locClipFade = GL20.glGetUniformLocation(msdfProgram, "uClipFade");
+
+            textVao = GL30.glGenVertexArrays();
+            textVbo = GL15.glGenBuffers();
+            GlStateManager._glBindVertexArray(textVao);
+            GlStateManager._glBindBuffer(GL15.GL_ARRAY_BUFFER, textVbo);
+            int stride = 5 * Float.BYTES;
+            GL20.glEnableVertexAttribArray(0);
+            GL20.glVertexAttribPointer(0, 3, GL11.GL_FLOAT, false, stride, 0L);
+            GL20.glEnableVertexAttribArray(1);
+            GL20.glVertexAttribPointer(1, 2, GL11.GL_FLOAT, false, stride, 3L * Float.BYTES);
+            GlBridge.resetVanillaGlState();
+            return true;
+        } catch (Exception e) {
+            LOGGER.error("MSDF shader compile failed", e);
+            msdfProgramFailed = true;
+            return false;
+        }
+    }
+
+    private static void ensureTextCapacity(int floatsNeeded) {
+        if (textScratch.length < floatsNeeded) {
+            textScratch = Arrays.copyOf(textScratch, Math.max(floatsNeeded, textScratch.length * 2));
+        }
+        if (textFloatBuf.capacity() < floatsNeeded) {
+            textFloatBuf = BufferUtils.createFloatBuffer(Math.max(floatsNeeded, textFloatBuf.capacity() * 2));
+        }
+    }
+
+    private static int appendQuad(int pos,
+                                  float x0, float y0, float z0, float u0, float v0,
+                                  float x1, float y1, float z1, float u1, float v1,
+                                  float x2, float y2, float z2, float u2, float v2,
+                                  float x3, float y3, float z3, float u3, float v3) {
+        ensureTextCapacity(pos + 30);
+        // Triangle 1: 0, 1, 2
+        textScratch[pos++] = x0; textScratch[pos++] = y0; textScratch[pos++] = z0; textScratch[pos++] = u0; textScratch[pos++] = v0;
+        textScratch[pos++] = x1; textScratch[pos++] = y1; textScratch[pos++] = z1; textScratch[pos++] = u1; textScratch[pos++] = v1;
+        textScratch[pos++] = x2; textScratch[pos++] = y2; textScratch[pos++] = z2; textScratch[pos++] = u2; textScratch[pos++] = v2;
+        // Triangle 2: 0, 2, 3
+        textScratch[pos++] = x0; textScratch[pos++] = y0; textScratch[pos++] = z0; textScratch[pos++] = u0; textScratch[pos++] = v0;
+        textScratch[pos++] = x2; textScratch[pos++] = y2; textScratch[pos++] = z2; textScratch[pos++] = u2; textScratch[pos++] = v2;
+        textScratch[pos++] = x3; textScratch[pos++] = y3; textScratch[pos++] = z3; textScratch[pos++] = u3; textScratch[pos++] = v3;
+        return pos;
+    }
+
+    private static void drawMsdfBuffer(int floatCount, int texGlId, Matrix4f projMat, Matrix4f modelViewMat,
+                                       float r, float g, float b, float a, MsdfAtlas atlas, FontWeight weight,
+                                       float clipLeft, float clipRight, float leftFade, float rightFade) {
+        if (floatCount <= 0 || texGlId <= 0) return;
+        ensureTextCapacity(floatCount);
+        textFloatBuf.clear();
+        textFloatBuf.put(textScratch, 0, floatCount);
+        textFloatBuf.flip();
+
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GlStateManager._disableCull();
+
+        GlStateManager._glUseProgram(msdfProgram);
+        GlBridge.uploadMatrix4f(locProjMat, projMat);
+        GlBridge.uploadMatrix4f(locModelViewMat, modelViewMat);
+        GL20.glUniform1i(locSampler0, 0);
+        GL20.glUniform4f(locColor, r, g, b, a);
+        GL20.glUniform1f(locPxRange, atlas.distanceRange);
+        GL20.glUniform1f(locMtsdf, atlas.mtsdf ? 1f : 0f);
+        GL20.glUniform1f(locIconAtlas, isIconAtlas(weight) ? 1f : 0f);
+        GL20.glUniform4f(locClipFade, clipLeft, clipRight, leftFade, rightFade);
+
+        GlBridge.bindTexture2D(0, texGlId);
+        ensureTextureFiltering(texGlId);
+
+        GlStateManager._glBindVertexArray(textVao);
+        GlStateManager._glBindBuffer(GL15.GL_ARRAY_BUFFER, textVbo);
+        GL15.glBufferData(GL15.GL_ARRAY_BUFFER, textFloatBuf, GL15.GL_STREAM_DRAW);
+        GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, floatCount / 5);
+
+        GlBridge.resetVanillaGlState();
     }
 
     private static MsdfAtlas loadAtlas(FontWeight weight) {
@@ -421,40 +517,18 @@ public class CustomFontRenderer {
         text = NameProtect.protect(ClientLanguage.localizeLiteral(text));
         if (text == null || text.isEmpty() || size <= 0.0) return;
         if (!initialized && !failedInit) init();
-        if (!initialized || failedInit || msdfShaderKey == null) return;
+        if (!initialized || failedInit || !ensureMsdfProgram()) return;
 
         MsdfAtlas atlas = getAtlas(weight);
         if (atlas == null) return;
-
-        ShaderProgram shader;
-        try {
-            shader = RenderSystem.setShader(msdfShaderKey);
-        } catch (Exception ignored) {
-            return;
-        }
-        if (shader == null) return;
+        int texGlId = GlBridge.textureGlId(atlas.textureId);
+        if (texGlId <= 0) return;
 
         float alpha = ((color >>> 24) & 0xFF) / 255f;
         if (alpha <= 0.001f) return;
         float red = ((color >>> 16) & 0xFF) / 255f;
         float green = ((color >>> 8) & 0xFF) / 255f;
         float blue = (color & 0xFF) / 255f;
-
-        ensureTextureFiltering(atlas);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-        // Explicit unit-zero bind matters after dynamic Chromium textures: it
-        // prevents their sampler state from replacing the MTSDF atlas.
-        RenderSystem.setShaderTexture(0, atlas.textureId);
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        MinecraftClient.getInstance().getTextureManager().getTexture(atlas.textureId).bindTexture();
-
-        setUniform(shader, "uColor", red, green, blue, alpha);
-        setUniform(shader, "uPxRange", atlas.distanceRange);
-        setUniform(shader, "uMtsdf", atlas.mtsdf ? 1f : 0f);
-        setUniform(shader, "uIconAtlas", isIconAtlas(weight) ? 1f : 0f);
-        setUniform(shader, "uClipFade", -1f, -1f, 0f, 0f);
 
         float worldSize = (float) size;
         float penU = (float) anchorU;
@@ -472,9 +546,7 @@ public class CustomFontRenderer {
             penU -= getTextWidth(text, worldSize, weight) * 0.5f;
         }
         int previousCodePoint = -1;
-        boolean wroteAny = false;
-        BufferBuilder buffer = Tessellator.getInstance()
-                .begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE);
+        int floatCount = 0;
 
         for (int i = 0; i < text.length(); ) {
             int codePoint = text.codePointAt(i);
@@ -493,29 +565,31 @@ public class CustomFontRenderer {
                 double u1 = penU + glyph.right * worldSize;
                 double v0 = baselineV + glyph.bottom * worldSize;
                 double v1 = baselineV + glyph.top * worldSize;
-                worldVertex(buffer, matrix, origin, right, up, normal, halfWidth, curveAngle,
-                        u0, v0, depth, glyph.u0, glyph.v1);
-                worldVertex(buffer, matrix, origin, right, up, normal, halfWidth, curveAngle,
-                        u1, v0, depth, glyph.u1, glyph.v1);
-                worldVertex(buffer, matrix, origin, right, up, normal, halfWidth, curveAngle,
-                        u1, v1, depth, glyph.u1, glyph.v0);
-                worldVertex(buffer, matrix, origin, right, up, normal, halfWidth, curveAngle,
-                        u0, v1, depth, glyph.u0, glyph.v0);
-                wroteAny = true;
+                float[] p0 = worldPoint(matrix, origin, right, up, normal, halfWidth, curveAngle, u0, v0, depth);
+                float[] p1 = worldPoint(matrix, origin, right, up, normal, halfWidth, curveAngle, u1, v0, depth);
+                float[] p2 = worldPoint(matrix, origin, right, up, normal, halfWidth, curveAngle, u1, v1, depth);
+                float[] p3 = worldPoint(matrix, origin, right, up, normal, halfWidth, curveAngle, u0, v1, depth);
+                floatCount = appendQuad(floatCount,
+                        p0[0], p0[1], p0[2], glyph.u0, glyph.v1,
+                        p1[0], p1[1], p1[2], glyph.u1, glyph.v1,
+                        p2[0], p2[1], p2[2], glyph.u1, glyph.v0,
+                        p3[0], p3[1], p3[2], glyph.u0, glyph.v0);
             }
             penU += glyph.advance * worldSize;
             previousCodePoint = codePoint;
         }
 
-        var builtBuffer = buffer.endNullable();
-        if (wroteAny && builtBuffer != null) BufferRenderer.drawWithGlobalProgram(builtBuffer);
-        RenderSystem.disableBlend();
+        if (floatCount > 0) {
+            GlBridge.bindMainFramebuffer();
+            drawMsdfBuffer(floatCount, texGlId, GlBridge.worldProjectionMatrix(), GlBridge.worldViewMatrix(),
+                    red, green, blue, alpha, atlas, weight, -1f, -1f, 0f, 0f);
+        }
     }
 
-    private static void worldVertex(BufferBuilder buffer, Matrix4f matrix,
-                                    Vec3d origin, Vec3d right, Vec3d up, Vec3d normal,
-                                    double halfWidth, double curveAngle,
-                                    double u, double v, double depth, float textureU, float textureV) {
+    private static float[] worldPoint(Matrix4f matrix,
+                                      Vec3d origin, Vec3d right, Vec3d up, Vec3d normal,
+                                      double halfWidth, double curveAngle,
+                                      double u, double v, double depth) {
         double mappedU = u;
         double mappedDepth = depth;
         if (curveAngle >= 1e-5 && halfWidth >= 1e-5) {
@@ -524,10 +598,11 @@ public class CustomFontRenderer {
             mappedU = radius * Math.sin(theta);
             mappedDepth += radius * (1.0 - Math.cos(theta));
         }
-        double x = origin.x + right.x * mappedU + up.x * v + normal.x * mappedDepth;
-        double y = origin.y + right.y * mappedU + up.y * v + normal.y * mappedDepth;
-        double z = origin.z + right.z * mappedU + up.z * v + normal.z * mappedDepth;
-        buffer.vertex(matrix, (float) x, (float) y, (float) z).texture(textureU, textureV);
+        float x = (float) (origin.x + right.x * mappedU + up.x * v + normal.x * mappedDepth);
+        float y = (float) (origin.y + right.y * mappedU + up.y * v + normal.y * mappedDepth);
+        float z = (float) (origin.z + right.z * mappedU + up.z * v + normal.z * mappedDepth);
+        Vector4f p = matrix.transform(new Vector4f(x, y, z, 1f));
+        return new float[]{p.x, p.y, p.z};
     }
 
     public static void drawTextWithFade(DrawContext ctx, String text, float x, float y,
@@ -544,7 +619,8 @@ public class CustomFontRenderer {
         text = NameProtect.protect(ClientLanguage.localizeLiteral(text));
         if (text == null || text.isEmpty()) return;
 
-        if (!initialized || failedInit || msdfShaderKey == null) {
+        if (!initialized && !failedInit) init();
+        if (!initialized || failedInit || !ensureMsdfProgram()) {
             drawVanillaFallback(ctx, text, x, y, size, color);
             return;
         }
@@ -555,19 +631,11 @@ public class CustomFontRenderer {
             return;
         }
 
-        ShaderProgram shader;
-        try {
-            shader = RenderSystem.setShader(msdfShaderKey);
-        } catch (Exception e) {
+        int texGlId = GlBridge.textureGlId(atlas.textureId);
+        if (texGlId <= 0) {
             drawVanillaFallback(ctx, text, x, y, size, color);
             return;
         }
-        if (shader == null) {
-            drawVanillaFallback(ctx, text, x, y, size, color);
-            return;
-        }
-
-        ensureTextureFiltering(atlas);
 
         float a = ((color >> 24) & 0xFF) / 255f;
         float r = ((color >> 16) & 0xFF) / 255f;
@@ -576,42 +644,25 @@ public class CustomFontRenderer {
 
         if (a <= 0.001f) return;
 
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-        RenderSystem.setShaderTexture(0, atlas.textureId);
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        MinecraftClient.getInstance().getTextureManager().getTexture(atlas.textureId).bindTexture();
-
-        setUniform(shader, "uColor", r, g, b, a);
-        setUniform(shader, "uPxRange", atlas.distanceRange);
-        setUniform(shader, "uMtsdf", atlas.mtsdf ? 1f : 0f);
-        setUniform(shader, "uIconAtlas",
-                isIconAtlas(weight) ? 1f : 0f);
-
-        Matrix4f matrix = ctx.getMatrices().peek().getPositionMatrix();
+        Matrix4f matrix = GlBridge.matrix3x2To4f(ctx != null ? ctx.getMatrices() : null);
+        float clipLeftPx = -1f, clipRightPx = -1f, clipLeftFadePx = 0f, clipRightFadePx = 0f;
         if (clipped && clipWidth > 0f) {
             Vector4f p0 = matrix.transform(new Vector4f(clipX, y, 0f, 1f));
             Vector4f p1 = matrix.transform(new Vector4f(clipX + clipWidth, y, 0f, 1f));
             float framebufferScale = (float) MinecraftClient.getInstance().getWindow().getScaleFactor();
-            float leftPx = Math.min(p0.x, p1.x) * framebufferScale;
-            float rightPx = Math.max(p0.x, p1.x) * framebufferScale;
-            float transformedScale = Math.abs(rightPx - leftPx) / Math.max(clipWidth, 0.001f);
-            setUniform(shader, "uClipFade", leftPx, rightPx,
-                    Math.max(0f, leftFade) * transformedScale,
-                    Math.max(0f, rightFade) * transformedScale);
-        } else {
-            setUniform(shader, "uClipFade", -1f, -1f, 0f, 0f);
+            clipLeftPx = Math.min(p0.x, p1.x) * framebufferScale;
+            clipRightPx = Math.max(p0.x, p1.x) * framebufferScale;
+            float transformedScale = Math.abs(clipRightPx - clipLeftPx) / Math.max(clipWidth, 0.001f);
+            clipLeftFadePx = Math.max(0f, leftFade) * transformedScale;
+            clipRightFadePx = Math.max(0f, rightFade) * transformedScale;
         }
-        BufferBuilder buffer = Tessellator.getInstance()
-                .begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE);
 
         float lineHeightPx = atlas.lineHeight * size;
         float baselineY = y + atlas.ascender * size;
         float penX = x;
         float startX = x;
         int previousCodePoint = -1;
-        boolean wroteAny = false;
+        int floatCount = 0;
 
         for (int i = 0; i < text.length(); ) {
             int codePoint = text.codePointAt(i);
@@ -641,23 +692,24 @@ public class CustomFontRenderer {
                 float y0 = baselineY - glyph.top * size;
                 float y1 = baselineY - glyph.bottom * size;
 
-                buffer.vertex(matrix, x0, y1, 0).texture(glyph.u0, glyph.v1);
-                buffer.vertex(matrix, x1, y1, 0).texture(glyph.u1, glyph.v1);
-                buffer.vertex(matrix, x1, y0, 0).texture(glyph.u1, glyph.v0);
-                buffer.vertex(matrix, x0, y0, 0).texture(glyph.u0, glyph.v0);
-                wroteAny = true;
+                floatCount = appendQuad(floatCount,
+                        x0, y1, 0f, glyph.u0, glyph.v1,
+                        x1, y1, 0f, glyph.u1, glyph.v1,
+                        x1, y0, 0f, glyph.u1, glyph.v0,
+                        x0, y0, 0f, glyph.u0, glyph.v0);
             }
 
             penX += glyph.advance * size;
             previousCodePoint = codePoint;
         }
 
-        var builtBuffer = buffer.endNullable();
-        if (wroteAny && builtBuffer != null) {
-            BufferRenderer.drawWithGlobalProgram(builtBuffer);
+        if (floatCount > 0) {
+            GlBridge.flushGui();
+            GlBridge.bindMainFramebuffer();
+            GlStateManager._disableDepthTest();
+            drawMsdfBuffer(floatCount, texGlId, GlBridge.guiProjectionMatrix(), matrix,
+                    r, g, b, a, atlas, weight, clipLeftPx, clipRightPx, clipLeftFadePx, clipRightFadePx);
         }
-
-        RenderSystem.disableBlend();
     }
 
     private static boolean isIconAtlas(FontWeight weight) {
@@ -802,17 +854,14 @@ public class CustomFontRenderer {
         ATLASES.clear();
         initialized = false;
         failedInit = false;
-        msdfShaderKey = null;
     }
 
-    private static void ensureTextureFiltering(MsdfAtlas atlas) {
-        try {
-            MinecraftClient mc = MinecraftClient.getInstance();
-            AbstractTexture texture = mc.getTextureManager().getTexture(atlas.textureId);
-            if (texture != null) {
-                texture.setFilter(true, false);
-            }
-        } catch (Exception ignored) {
+    private static void ensureTextureFiltering(int texGlId) {
+        if (FILTERED_TEXTURES.add(texGlId)) {
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
         }
     }
 
@@ -830,32 +879,6 @@ public class CustomFontRenderer {
         return codePoint == '\t' ? advance * 4f : advance;
     }
 
-    private static void setUniform(ShaderProgram program, String name, float... values) {
-        if (program == null) return;
-        GlUniform uniform = null;
-        try {
-            Map<String, GlUniform> map = ((ShaderProgramAccessor) program).getUniformsByName();
-            if (map != null) uniform = map.get(name);
-        } catch (Exception ignored) {
-        }
-        if (uniform == null) {
-            try {
-                uniform = program.getUniform(name);
-            } catch (Exception ignored) {
-            }
-        }
-        if (uniform == null) return;
-
-        switch (values.length) {
-            case 1 -> uniform.set(values[0]);
-            case 2 -> uniform.set(values[0], values[1]);
-            case 3 -> uniform.set(values[0], values[1], values[2]);
-            case 4 -> uniform.set(values[0], values[1], values[2], values[3]);
-            default -> {
-            }
-        }
-    }
-
     private static float vanillaWidth(String text, float size) {
         return MinecraftClient.getInstance().textRenderer.getWidth(text) * (size / 9f);
     }
@@ -864,10 +887,10 @@ public class CustomFontRenderer {
                                             float size, int color) {
         MinecraftClient mc = MinecraftClient.getInstance();
         float scale = size / 9f;
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(x, y, 0);
-        ctx.getMatrices().scale(scale, scale, 1f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(x, y);
+        ctx.getMatrices().scale(scale, scale);
         ctx.drawText(mc.textRenderer, text, 0, 0, color, false);
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 }

@@ -7,7 +7,7 @@ import net.minecraft.block.enums.CameraSubmersionType;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.Camera;
 import net.minecraft.entity.Entity;
-import net.minecraft.world.BlockView;
+import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -34,7 +34,7 @@ public abstract class CameraMixin {
     }
 
     @Inject(method = "update", at = @At("HEAD"))
-    private void enough$updatePerspectiveAnimation(BlockView area, Entity focusedEntity,
+    private void enough$updatePerspectiveAnimation(World area, Entity focusedEntity,
                                                    boolean thirdPerson, boolean inverseView,
                                                    float tickDelta, CallbackInfo ci) {
         Animations animations = Animations.active();

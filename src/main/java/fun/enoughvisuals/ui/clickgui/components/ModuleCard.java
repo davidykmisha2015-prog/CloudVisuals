@@ -19,6 +19,7 @@ import fun.enoughvisuals.ui.clickgui.MenuScreen;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
 import fun.enoughvisuals.utils.font.SolarIcons;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.render.StencilUtil;
 import fun.enoughvisuals.utils.sound.EnoughSoundPlayer;
@@ -26,7 +27,6 @@ import fun.enoughvisuals.utils.system.BindKeyUtil;
 import fun.enoughvisuals.utils.system.ClientLanguage;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.RotationAxis;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -36,6 +36,7 @@ import java.util.Map;
 
 public final class ModuleCard {
     private static final float HEADER_H = 41f;
+    private static final float LIST_HEADER_H = 22f;
     private static final float DROPDOWN_LABEL_H = 12.5f;
     private static final float DROPDOWN_CLOSED_H = 31f;
     private static final float DROPDOWN_HEADER_H = 16.5f;
@@ -64,6 +65,7 @@ public final class ModuleCard {
     private final Map<Setting<?>, Integer> typedIndices = new HashMap<>();
     private final Map<Setting<?>, Long> typedAt = new HashMap<>();
     public int column;
+    private boolean compactListMode;
     private float x;
     private float y;
     private float width;
@@ -178,11 +180,19 @@ public final class ModuleCard {
         editingChoice = null;
     }
 
+    public void setCompactListMode(boolean compactListMode) {
+        this.compactListMode = compactListMode;
+    }
+
+    private float headerHeight() {
+        return compactListMode ? LIST_HEADER_H : HEADER_H;
+    }
+
     public float currentHeight(float scale) {
-        float baseWidth = Math.max(150f, (width > 0f ? width : screen.colWidth()) / Math.max(0.01f, scale) - 16f);
+        float baseWidth = Math.max(120f, (width > 0f ? width : screen.colWidth()) / Math.max(0.01f, scale) - 16f);
         float total = contentHeight(baseWidth);
         float e = Math.max(0f, expansionValue());
-        return (HEADER_H + (total + 2f) * e) * scale;
+        return (headerHeight() + (total + 2f) * e) * scale;
     }
 
     public boolean contains(float mouseX, float mouseY, float scale) {
@@ -223,6 +233,26 @@ public final class ModuleCard {
             float p = (now - highlightAt) / 850f;
             highlight = (1f - RenderUtil.easeOutCubic(p)) * (0.5f + 0.5f * (float) Math.sin(p * Math.PI * 3f));
         }
+        float expand = clamp(expansionValue());
+        if (compactListMode) {
+            float radius = 6.0f * scale;
+            int baseBg = RenderUtil.lerpColor(MenuScreen.CARD_BG, MenuScreen.ACCENT, 0.14f * toggleAnimation);
+            float baseAlpha = (0.28f + 0.36f * toggleAnimation + 0.30f * hover) * alpha;
+            if (expand > 0.01f) {
+                baseAlpha = Math.max(baseAlpha, (0.86f * expand) * alpha);
+            }
+            RenderUtil.drawRoundedRect(context, drawX, drawY, width, height, radius,
+                    RenderUtil.withAlpha(RenderUtil.lerpColor(baseBg, MenuScreen.CARD_HOVER, hover * 0.45f), baseAlpha));
+            if (highlight > 0.01f) {
+                RenderUtil.drawRoundedRect(context, drawX + 0.6f * scale, drawY + 0.6f * scale,
+                        width - 1.2f * scale, height - 1.2f * scale, Math.max(2f, radius - 0.6f * scale),
+                        RenderUtil.withAlpha(MenuScreen.ACCENT_LIGHT, 0.22f * highlight * alpha));
+            }
+            renderCompactHeader(context, scale, mouseX, mouseY, alpha, expand);
+            if (expand > 0.005f) renderSettings(context, scale, mouseX, mouseY, alpha * RenderUtil.easeOutQuad(expand), expand);
+            return;
+        }
+
         int cardColor = RenderUtil.lerpColor(
                 RenderUtil.withAlpha(MenuScreen.CARD_BG, 0.93f * alpha),
                 RenderUtil.withAlpha(MenuScreen.CARD_HOVER, 0.97f * alpha), hover * 0.72f);
@@ -237,8 +267,68 @@ public final class ModuleCard {
         }
 
         renderHeader(context, scale, mouseX, mouseY, alpha, now);
-        float expand = clamp(expansionValue());
         if (expand > 0.005f) renderSettings(context, scale, mouseX, mouseY, alpha * RenderUtil.easeOutQuad(expand), expand);
+    }
+
+    private void renderCompactHeader(DrawContext context, float scale, int mouseX, int mouseY, float alpha, float expand) {
+        boolean blocked = ModuleManager.getInstance().isBlocked(module);
+        boolean available = !blocked && module.isAvailable();
+        float h = LIST_HEADER_H * scale;
+        boolean hasSettings = !displaySettings().isEmpty();
+
+        if (toggleAnimation > 0.02f) {
+            float barH = (7.5f + 4.0f * toggleAnimation) * scale;
+            float barY = drawY + (h - barH) * 0.5f;
+            RenderUtil.drawRoundedRect(context, drawX + 3.2f * scale, barY, 2.0f * scale, barH, 1.0f * scale,
+                    RenderUtil.withAlpha(MenuScreen.ACCENT_LIGHT, alpha * toggleAnimation));
+        }
+
+        float rightEdge = drawX + width - 7.5f * scale;
+        if (hasSettings) {
+            float arrowCenterX = rightEdge - 2.5f * scale;
+            boolean arrowHovered = hit(mouseX, mouseY, drawX + width - 19f * scale, drawY, 19f * scale, h);
+            gearHover = RenderUtil.animate(gearHover, arrowHovered ? 1f : 0f, 0.31f, RenderUtil.getFrameDelta());
+            int arrowColor = RenderUtil.lerpColor(
+                    RenderUtil.withAlpha(MenuScreen.TEXT_DIM, 0.78f * alpha),
+                    RenderUtil.withAlpha(expanded ? MenuScreen.ACCENT_LIGHT : MenuScreen.TEXT_WHITE, alpha),
+                    Math.max(gearHover, expanded ? 0.80f : 0f));
+            drawDropdownChevron(context, arrowCenterX, drawY + h * 0.5f, 6.2f * scale, expand, arrowColor);
+            rightEdge -= 12f * scale;
+        }
+
+        boolean moduleBinding = screen.isBindingModule(module);
+        boolean hasBind = module.getKeyBind() != BindKeyUtil.NONE;
+        String bindLabel = moduleBinding ? "..." : hasBind ? BindKeyUtil.getBindName(module.getKeyBind()) : "";
+        if (!bindLabel.isEmpty()) {
+            float bindSize = 5.2f * scale;
+            float bindW = CustomFontRenderer.getTextWidth(bindLabel, bindSize, FontWeight.SEMIBOLD);
+            float pillW = bindW + 6f * scale;
+            float pillH = 10.5f * scale;
+            float pillX = rightEdge - pillW;
+            float pillY = drawY + (h - pillH) * 0.5f;
+            RenderUtil.drawRoundedRect(context, pillX, pillY, pillW, pillH, 3.2f * scale,
+                    RenderUtil.withAlpha(moduleBinding ? MenuScreen.ACCENT : MenuScreen.CHIP_BG, alpha * (moduleBinding ? 0.32f : 0.78f)));
+            float bindTextY = pillY + (pillH - CustomFontRenderer.getTextHeight(bindSize, FontWeight.SEMIBOLD)) * 0.5f;
+            CustomFontRenderer.drawCenteredText(context, bindLabel, pillX + pillW * 0.5f, bindTextY, bindSize,
+                    RenderUtil.withAlpha(moduleBinding ? MenuScreen.ACCENT_LIGHT : MenuScreen.TEXT_GRAY, alpha), FontWeight.SEMIBOLD);
+            rightEdge = pillX - 4.5f * scale;
+        }
+
+        float nameX = drawX + (7.5f + 2.8f * toggleAnimation) * scale;
+        float nameSize = 6.85f * scale;
+        FontWeight weight = toggleAnimation > 0.5f ? FontWeight.SEMIBOLD : FontWeight.MEDIUM;
+        float maxNameW = Math.max(24f * scale, rightEdge - nameX);
+        String name = CustomFontRenderer.trimToWidth(module.getName(), maxNameW, nameSize, weight);
+        float nameY = drawY + (h - CustomFontRenderer.getTextHeight(nameSize, weight)) * 0.5f;
+        int nameColor = available || module.isEnabled()
+                ? RenderUtil.lerpColor(MenuScreen.TEXT_GRAY, MenuScreen.TEXT_WHITE, Math.max(toggleAnimation, hover * 0.55f))
+                : MenuScreen.TEXT_DIM;
+        CustomFontRenderer.drawText(context, name, nameX, nameY, nameSize,
+                RenderUtil.withAlpha(nameColor, alpha * (available || module.isEnabled() ? 0.98f : 0.55f)), weight);
+
+        if (hit(mouseX, mouseY, drawX, drawY, width, h)) {
+            screen.hoverDescription(module.getDescription());
+        }
     }
 
     private void renderPremiumShimmer(DrawContext context, float height, float scale, float alpha, long now) {
@@ -247,11 +337,11 @@ public final class ModuleCard {
         float centerX = drawX - 38f * scale + travel * RenderUtil.easeInOutCubic(phase);
         float stripeWidth = 18f * scale;
 
-        context.draw();
+        GlBridge.flushGui();
         StencilUtil.enableScissor(drawX, drawY, width, height);
-        context.getMatrices().push();
-        context.getMatrices().translate(centerX, drawY + height * 0.5f, 0f);
-        context.getMatrices().multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-17f));
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate(centerX, drawY + height * 0.5f);
+        context.getMatrices().rotate((float) Math.toRadians(-17f));
         float stripeHeight = height + 52f * scale;
         RenderUtil.drawRoundedGradientH(context, -stripeWidth, -stripeHeight * 0.5f,
                 stripeWidth, stripeHeight, 3f * scale,
@@ -261,8 +351,8 @@ public final class ModuleCard {
                 stripeWidth, stripeHeight, 3f * scale,
                 RenderUtil.withAlpha(0xFFFFFF, 0.115f * alpha),
                 RenderUtil.withAlpha(0xFFFFFF, 0f));
-        context.getMatrices().pop();
-        context.draw();
+        context.getMatrices().popMatrix();
+        GlBridge.flushGui();
         StencilUtil.disableScissor();
 
         float pulse = 0.5f + 0.5f * (float) Math.sin(now / 430.0);
@@ -370,14 +460,14 @@ public final class ModuleCard {
     }
 
     private void renderSettings(DrawContext context, float scale, int mouseX, int mouseY, float alpha, float expand) {
-        float top = drawY + HEADER_H * scale;
+        float top = drawY + headerHeight() * scale;
         float baseWidth = width / scale - 16f;
         float revealH = contentHeight(baseWidth) * scale * expand;
         bodyScroll = bodyScrollTarget = 0f;
 
         RenderUtil.drawRect(context, drawX + 9f * scale, top, width - 18f * scale, 0.6f,
                 RenderUtil.withAlpha(0xFFFFFF, 0.06f * alpha));
-        context.draw();
+        GlBridge.flushGui();
         StencilUtil.enableScissor(drawX + 2f * scale, top + 1f, width - 4f * scale, Math.max(1f, revealH));
         float rowX = drawX + 8f * scale;
         float rowY = top + 5f * scale;
@@ -389,7 +479,7 @@ public final class ModuleCard {
             }
             rowY += rowH;
         }
-        context.draw();
+        GlBridge.flushGui();
         StencilUtil.disableScissor();
     }
 
@@ -614,7 +704,7 @@ public final class ModuleCard {
         float panelY = y + DROPDOWN_LABEL_H * s;
         float panelW = w - 8f * s;
         float panelH = (DROPDOWN_HEADER_H + dropdownExtraHeight(options.size()) * progress) * s;
-        context.draw();
+        GlBridge.flushGui();
         StencilUtil.enableScissor(panelX, panelY, panelW, panelH);
         for (int i = 0; i < options.size(); i++) {
             String option = options.get(i);
@@ -645,7 +735,7 @@ public final class ModuleCard {
             CustomFontRenderer.drawText(context, display, panelX + (7f * s) + shift,
                     rowY + 3.55f * s, 5.8f * s, textColor, FontWeight.SEMIBOLD);
         }
-        context.draw();
+        GlBridge.flushGui();
         StencilUtil.disableScissor();
     }
 
@@ -670,14 +760,14 @@ public final class ModuleCard {
 
     private static void drawDropdownChevron(DrawContext context, float centerX, float centerY,
                                             float size, float progress, int color) {
-        context.getMatrices().push();
-        context.getMatrices().translate(centerX, centerY, 0f);
-        context.getMatrices().multiply(RotationAxis.POSITIVE_Z.rotationDegrees(
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate(centerX, centerY);
+        context.getMatrices().rotate((float) Math.toRadians(
                 90f - 180f * RenderUtil.easeInOutCubic(clamp(progress))));
         float textY = -CustomFontRenderer.getTextHeight(size, FontWeight.SOLAR_ICONS) * 0.5f;
         CustomFontRenderer.drawCenteredText(context, SolarIcons.CHEVRON_RIGHT, 0f, textY,
                 size, color, FontWeight.SOLAR_ICONS);
-        context.getMatrices().pop();
+        context.getMatrices().popMatrix();
     }
 
     private void renderItem(DrawContext context, ItemSelectSetting setting, float x, float y, float w, float s,
@@ -708,12 +798,13 @@ public final class ModuleCard {
         if (setting instanceof ItemSelectSetting item) {
             ItemStack selectedStack = item.getItemStack(item.get());
             if (!selectedStack.isEmpty()) {
-                context.getMatrices().push();
+                context.getMatrices().pushMatrix();
                 float itemScale = 0.61f * s;
-                context.getMatrices().translate(x + 7f * s, fy + 2.5f * s, 20f);
-                context.getMatrices().scale(itemScale, itemScale, 1f);
+                context.getMatrices().translate(x + 7f * s, fy + 2.5f * s);
+                context.getMatrices().scale(itemScale, itemScale);
                 context.drawItem(selectedStack, 0, 0);
-                context.getMatrices().pop();
+                GlBridge.flushGui();
+                context.getMatrices().popMatrix();
                 valueX = x + 21f * s;
             }
         }
@@ -769,12 +860,13 @@ public final class ModuleCard {
             ItemStack stack = itemStack(setting, option.id);
             float textX = x + 9f * s;
             if (!stack.isEmpty()) {
-                context.getMatrices().push();
+                context.getMatrices().pushMatrix();
                 float itemScale = 0.56f * s;
-                context.getMatrices().translate(x + 7f * s + rowShift, oy + 2f * s, 20f);
-                context.getMatrices().scale(itemScale, itemScale, 1f);
+                context.getMatrices().translate(x + 7f * s + rowShift, oy + 2f * s);
+                context.getMatrices().scale(itemScale, itemScale);
                 context.drawItem(stack, 0, 0);
-                context.getMatrices().pop();
+                GlBridge.flushGui();
+                context.getMatrices().popMatrix();
                 textX = x + 21f * s + rowShift;
             } else {
                 textX += rowShift;
@@ -882,8 +974,27 @@ public final class ModuleCard {
 
     public boolean mouseClicked(float mouseX, float mouseY, int button, float scale) {
         if (!contains(mouseX, mouseY, scale)) return false;
-        float headerH = HEADER_H * scale;
+        float headerH = headerHeight() * scale;
         if (mouseY <= drawY + headerH) {
+            if (compactListMode) {
+                if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
+                    if (blocked()) shake(); else screen.requestModuleBind(module);
+                    return false;
+                }
+                boolean hasSettings = !displaySettings().isEmpty();
+                if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT
+                        || (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && hasSettings
+                        && hit(mouseX, mouseY, drawX + width - 19f * scale, drawY, 19f * scale, headerH))) {
+                    if (hasSettings) {
+                        if (blocked()) shake(); else screen.toggleExpanded(this);
+                    }
+                    return false;
+                }
+                if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                    if (blocked() || !module.isAvailable() && !module.isEnabled()) shake(); else module.toggle();
+                }
+                return false;
+            }
             float toggleX = drawX + width - 9f * scale - 18f * scale;
             float gearX = toggleX - 11f * scale;
             if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE
@@ -1141,7 +1252,7 @@ public final class ModuleCard {
 
     private SettingHit findSetting(float mouseX, float mouseY, float scale) {
         float rowX = drawX + 8f * scale;
-        float rowY = drawY + (HEADER_H + 5f + bodyScroll) * scale;
+        float rowY = drawY + (headerHeight() + 5f + bodyScroll) * scale;
         float rowW = width - 16f * scale;
         float baseW = rowW / scale;
         for (Setting<?> setting : displaySettings()) {
@@ -1154,7 +1265,7 @@ public final class ModuleCard {
 
     private SettingHit findSetting(Setting<?> target, float scale) {
         float rowX = drawX + 8f * scale;
-        float rowY = drawY + (HEADER_H + 5f + bodyScroll) * scale;
+        float rowY = drawY + (headerHeight() + 5f + bodyScroll) * scale;
         float rowW = width - 16f * scale;
         float baseW = rowW / scale;
         for (Setting<?> setting : displaySettings()) {

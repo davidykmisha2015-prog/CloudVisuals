@@ -1,12 +1,13 @@
 package fun.enoughvisuals.systems.hud;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.modules.api.ModuleManager;
 import fun.enoughvisuals.systems.modules.modules.client.HUD;
 import fun.enoughvisuals.ui.hud.HotbarHud;
 import fun.enoughvisuals.systems.modules.modules.utils.HealingHelper;
 import fun.enoughvisuals.systems.modules.modules.utils.LockSlot;
 import fun.enoughvisuals.systems.modules.modules.visual.MaceIndicator;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -52,7 +53,7 @@ public final class CustomHotbarRenderer {
         PlayerEntity player = client.player;
         if (player == null) return;
 
-        int selected = MathHelper.clamp(player.getInventory().selectedSlot, 0, 8);
+        int selected = MathHelper.clamp(player.getInventory().getSelectedSlot(), 0, 8);
         float frameDelta = RenderUtil.getFrameDelta();
         if (lastSelected < 0) {
             selectedPosition = selected;
@@ -71,15 +72,15 @@ public final class CustomHotbarRenderer {
         float baseY = layout.getVisualY();
         float scale = layout.renderScale();
 
-        context.getMatrices().push();
+        context.getMatrices().pushMatrix();
         try {
-            context.getMatrices().translate(baseX, baseY, 200f);
-            context.getMatrices().scale(scale, scale, 1f);
+            context.getMatrices().translate(baseX, baseY);
+            context.getMatrices().scale(scale, scale);
             baseX = 0f;
             baseY = 0f;
 
             boolean depthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
-            RenderSystem.disableDepthTest();
+            GlStateManager._disableDepthTest();
             try {
                 for (int slot = 0; slot < 9; slot++) {
                     drawSlot(context, baseX + slot * STEP, baseY, 1f);
@@ -89,7 +90,7 @@ public final class CustomHotbarRenderer {
                 HudDesign.drawRounderRect(context, selectionX, baseY, SLOT, SLOT, RADIUS,
                         RenderUtil.withAlpha(HudDesign.accent(), 0.18f));
             } finally {
-                if (depthTest) RenderSystem.enableDepthTest();
+                if (depthTest) GlStateManager._enableDepthTest();
             }
 
             for (int slot = 0; slot < 9; slot++) {
@@ -117,10 +118,10 @@ public final class CustomHotbarRenderer {
             }
 
             // Flush while the hotbar transform is still active; later HUD layers must not
-            // inherit queued item/text vertices or our +200 Z transform.
-            context.draw();
+            // inherit queued item/text vertices or our hotbar transform.
+            GlBridge.flushGui();
         } finally {
-            context.getMatrices().pop();
+            context.getMatrices().popMatrix();
         }
     }
 
@@ -138,19 +139,19 @@ public final class CustomHotbarRenderer {
                                  float slotX, float slotY, int seed, float selectionPop) {
         if (stack == null || stack.isEmpty()) return;
         float bobbing = Math.max(0f,
-                stack.getBobbingAnimationTime() - tickCounter.getTickDelta(false));
+                stack.getBobbingAnimationTime() - tickCounter.getTickProgress(false));
         float vanillaPop = MathHelper.clamp(bobbing / 5f, 0f, 1f);
         float pop = Math.max(selectionPop, vanillaPop);
         float itemScale = 1f + 0.14f * RenderUtil.easeOutCubic(pop);
 
-        context.getMatrices().push();
+        context.getMatrices().pushMatrix();
         try {
-            context.getMatrices().translate(slotX + SLOT * 0.5f, slotY + SLOT * 0.5f, 30f);
-            context.getMatrices().scale(itemScale, itemScale, 1f);
-            context.getMatrices().translate(-8f, -8f, 0f);
+            context.getMatrices().translate(slotX + SLOT * 0.5f, slotY + SLOT * 0.5f);
+            context.getMatrices().scale(itemScale, itemScale);
+            context.getMatrices().translate(-8f, -8f);
             context.drawItem(player, stack, 0, 0, seed + 1);
         } finally {
-            context.getMatrices().pop();
+            context.getMatrices().popMatrix();
         }
 
         context.drawStackOverlay(MinecraftClient.getInstance().textRenderer, stack,

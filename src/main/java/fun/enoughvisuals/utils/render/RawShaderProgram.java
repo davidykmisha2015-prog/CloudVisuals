@@ -1,18 +1,13 @@
 package fun.enoughvisuals.utils.render;
 
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.client.gl.GlUsage;
-import net.minecraft.client.gl.VertexBuffer;
-import net.minecraft.client.render.BufferBuilder;
-import net.minecraft.client.render.BufferRenderer;
-import net.minecraft.client.render.Tessellator;
-import net.minecraft.client.render.VertexFormat;
-import net.minecraft.client.render.VertexFormats;
+import com.mojang.blaze3d.opengl.GlStateManager;
+import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
+import java.nio.FloatBuffer;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -21,34 +16,14 @@ import java.util.Map;
  * quad. Uniform locations are cached so per-frame updates do not allocate.
  */
 public final class RawShaderProgram implements AutoCloseable {
-    private static VertexBuffer fullscreenQuad;
+    private static int quadVao;
+    private static int quadVbo;
 
     private final int program;
     private final Map<String, Integer> uniforms = new HashMap<>();
 
     public RawShaderProgram(String vertexPath, String fragmentPath) {
-        int vertex = 0;
-        int fragment = 0;
-        int created = GlStateManager.glCreateProgram();
-        try {
-            vertex = compile(GL20.GL_VERTEX_SHADER, read(vertexPath));
-            fragment = compile(GL20.GL_FRAGMENT_SHADER, read(fragmentPath));
-            GL20.glAttachShader(created, vertex);
-            GL20.glAttachShader(created, fragment);
-            GL20.glBindAttribLocation(created, 0, "Position");
-            GL20.glLinkProgram(created);
-            if (GL20.glGetProgrami(created, GL20.GL_LINK_STATUS) == GL20.GL_FALSE) {
-                throw new IllegalStateException("Shader link failed (" + fragmentPath + "): "
-                        + GL20.glGetProgramInfoLog(created));
-            }
-        } catch (RuntimeException error) {
-            GL20.glDeleteProgram(created);
-            throw error;
-        } finally {
-            if (vertex != 0) GL20.glDeleteShader(vertex);
-            if (fragment != 0) GL20.glDeleteShader(fragment);
-        }
-        this.program = created;
+        this.program = GlBridge.compileProgram(vertexPath, fragmentPath, "Position");
     }
 
     public void bind() {
@@ -56,7 +31,7 @@ public final class RawShaderProgram implements AutoCloseable {
     }
 
     public void unbind() {
-        GlStateManager._glUseProgram(0);
+        GlBridge.resetVanillaGlState();
     }
 
     public void set(String name, int value) {
@@ -76,13 +51,11 @@ public final class RawShaderProgram implements AutoCloseable {
                 ((argb >> 16) & 0xFF) / 255.0F, ((argb >> 8) & 0xFF) / 255.0F, (argb & 0xFF) / 255.0F, alpha);
     }
 
-    /** Draws a clip-space quad with this program, then hands VAO state back to vanilla. */
     public void drawFullscreen() {
-        VertexBuffer quad = quad();
-        quad.bind();
-        quad.draw();
-        VertexBuffer.unbind();
-        BufferRenderer.reset();
+        ensureQuad();
+        GlStateManager._glBindVertexArray(quadVao);
+        GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 6);
+        GlStateManager._glBindVertexArray(0);
     }
 
     @Override
@@ -99,40 +72,23 @@ public final class RawShaderProgram implements AutoCloseable {
         return location;
     }
 
-    private static VertexBuffer quad() {
-        if (fullscreenQuad == null) {
-            RenderSystem.assertOnRenderThread();
-            BufferBuilder builder = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION);
-            builder.vertex(-1.0F, -1.0F, 0.0F);
-            builder.vertex(1.0F, -1.0F, 0.0F);
-            builder.vertex(1.0F, 1.0F, 0.0F);
-            builder.vertex(-1.0F, 1.0F, 0.0F);
-            fullscreenQuad = new VertexBuffer(GlUsage.STATIC_WRITE);
-            fullscreenQuad.bind();
-            fullscreenQuad.upload(builder.end());
-            VertexBuffer.unbind();
-        }
-        return fullscreenQuad;
-    }
-
-    private static int compile(int type, String source) {
-        int shader = GL20.glCreateShader(type);
-        GL20.glShaderSource(shader, source);
-        GL20.glCompileShader(shader);
-        if (GL20.glGetShaderi(shader, GL20.GL_COMPILE_STATUS) == GL20.GL_FALSE) {
-            String log = GL20.glGetShaderInfoLog(shader, 2048);
-            GL20.glDeleteShader(shader);
-            throw new IllegalStateException("Shader compile failed: " + log);
-        }
-        return shader;
-    }
-
-    private static String read(String path) {
-        try (InputStream in = RawShaderProgram.class.getResourceAsStream(path)) {
-            if (in == null) throw new IllegalStateException("Missing shader " + path);
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (java.io.IOException error) {
-            throw new IllegalStateException("Cannot read shader " + path, error);
-        }
+    private static void ensureQuad() {
+        if (quadVao != 0) return;
+        quadVao = GL30.glGenVertexArrays();
+        quadVbo = GL15.glGenBuffers();
+        FloatBuffer buf = BufferUtils.createFloatBuffer(6 * 3);
+        buf.put(-1f).put(-1f).put(0f);
+        buf.put(1f).put(-1f).put(0f);
+        buf.put(1f).put(1f).put(0f);
+        buf.put(-1f).put(-1f).put(0f);
+        buf.put(1f).put(1f).put(0f);
+        buf.put(-1f).put(1f).put(0f);
+        buf.flip();
+        GlStateManager._glBindVertexArray(quadVao);
+        GlStateManager._glBindBuffer(GL15.GL_ARRAY_BUFFER, quadVbo);
+        GL15.glBufferData(GL15.GL_ARRAY_BUFFER, buf, GL15.GL_STATIC_DRAW);
+        GL20.glEnableVertexAttribArray(0);
+        GL20.glVertexAttribPointer(0, 3, GL11.GL_FLOAT, false, 3 * Float.BYTES, 0L);
+        GlBridge.resetVanillaGlState();
     }
 }

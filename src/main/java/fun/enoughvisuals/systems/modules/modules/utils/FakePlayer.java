@@ -196,12 +196,11 @@ public class FakePlayer extends Module {
     private void ensureFakePlayer() {
         if (fakeDead) return;
         if (!isInGame()) return;
-        if (fakePlayer != null && fakePlayer.getWorld() == mc.world && !fakePlayer.isRemoved()) return;
+        if (fakePlayer != null && fakePlayer.getEntityWorld() == mc.world && !fakePlayer.isRemoved()) return;
 
         removeFakePlayer(false);
 
-        GameProfile profile = new GameProfile(FAKE_UUID, "FakePlayer");
-        profile.getProperties().putAll(mc.player.getGameProfile().getProperties());
+        GameProfile profile = new GameProfile(FAKE_UUID, "FakePlayer", mc.player.getGameProfile().properties());
         fakePlayer = new OtherClientPlayerEntity(mc.world, profile);
         Vec3d look = mc.player.getRotationVec(1.0f).multiply(1.0, 0.0, 1.0);
         look = look.lengthSquared() < 1.0E-6 ? new Vec3d(0.0, 0.0, 1.0) : look.normalize();
@@ -336,26 +335,26 @@ public class FakePlayer extends Module {
     }
 
     private void playHurtAndAttackFeedback(boolean crit, float cooldown) {
-        mc.world.playSound(mc.player, fakePlayer.getX(), fakePlayer.getY(), fakePlayer.getZ(),
-                SoundEvents.ENTITY_PLAYER_HURT, SoundCategory.PLAYERS, 1.0f, 1.0f);
+        mc.world.playSoundClient(fakePlayer.getX(), fakePlayer.getY(), fakePlayer.getZ(),
+                SoundEvents.ENTITY_PLAYER_HURT, SoundCategory.PLAYERS, 1.0f, 1.0f, false);
 
         if (crit) {
             if (!isReplacingAttackSound()) {
-                mc.world.playSound(mc.player, fakePlayer.getX(), fakePlayer.getY(), fakePlayer.getZ(),
-                        SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, SoundCategory.PLAYERS, 1.0f, 1.0f);
+                mc.world.playSoundClient(fakePlayer.getX(), fakePlayer.getY(), fakePlayer.getZ(),
+                        SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, SoundCategory.PLAYERS, 1.0f, 1.0f, false);
             }
             mc.player.addCritParticles(fakePlayer);
             mc.particleManager.addEmitter(fakePlayer, ParticleTypes.CRIT, 3);
             new EntityStatusS2CPacket(fakePlayer, (byte) 36).apply(mc.player.networkHandler);
         } else if (cooldown > 0.9f) {
             if (!isReplacingAttackSound()) {
-                mc.world.playSound(mc.player, fakePlayer.getX(), fakePlayer.getY(), fakePlayer.getZ(),
-                        SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, SoundCategory.PLAYERS, 1.0f, 1.0f);
+                mc.world.playSoundClient(fakePlayer.getX(), fakePlayer.getY(), fakePlayer.getZ(),
+                        SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, SoundCategory.PLAYERS, 1.0f, 1.0f, false);
             }
         } else {
             if (!isReplacingAttackSound()) {
-                mc.world.playSound(mc.player, fakePlayer.getX(), fakePlayer.getY(), fakePlayer.getZ(),
-                        SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.0f, 1.0f);
+                mc.world.playSoundClient(fakePlayer.getX(), fakePlayer.getY(), fakePlayer.getZ(),
+                        SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.0f, 1.0f, false);
             }
         }
     }
@@ -387,8 +386,8 @@ public class FakePlayer extends Module {
         fakePlayer.clearStatusEffects();
         fakePlayer.onDeath(source);
         fakePlayer.handleStatus((byte) 3);
-        mc.world.playSound(mc.player, fakePlayer.getX(), fakePlayer.getY(), fakePlayer.getZ(),
-                SoundEvents.ENTITY_PLAYER_DEATH, SoundCategory.PLAYERS, 1.0f, 1.0f);
+        mc.world.playSoundClient(fakePlayer.getX(), fakePlayer.getY(), fakePlayer.getZ(),
+                SoundEvents.ENTITY_PLAYER_DEATH, SoundCategory.PLAYERS, 1.0f, 1.0f, false);
         removeFakePlayer(false, Entity.RemovalReason.KILLED);
         fakeDead = true;
         disableSilent();

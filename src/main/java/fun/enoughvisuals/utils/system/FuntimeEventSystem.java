@@ -163,6 +163,7 @@ public final class FuntimeEventSystem {
         state.eventStartAtMs = 0L;
         state.notifiedMinutes.clear();
 
+        boolean waypointAdded = false;
         Matcher m = COORDS_PATTERN.matcher(islandText);
         if (m.find()) {
             try {
@@ -174,11 +175,14 @@ public final class FuntimeEventSystem {
                         ? "Ивент" : capitalize(state.pendingEventName);
 
                 GpsSystem.getInstance().addWaypoint("Ивент: " + eventName, x, y, z, true);
+                waypointAdded = true;
             } catch (Exception ignored) {}
         }
 
         HudNotificationCenter.info(islandText);
-        EnoughSoundPlayer.playEvent();
+        if (!waypointAdded) {
+            EnoughSoundPlayer.playEvent();
+        }
     }
 
     private static int parseTimeSeconds(String lower) {

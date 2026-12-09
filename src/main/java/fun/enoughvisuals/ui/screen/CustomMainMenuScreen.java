@@ -1,6 +1,6 @@
 package fun.enoughvisuals.ui.screen;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.animations.AnimatedFloat;
 import fun.enoughvisuals.systems.animations.Easing;
 import fun.enoughvisuals.ui.mainmenu.MainMenuAnimation;
@@ -9,36 +9,34 @@ import fun.enoughvisuals.ui.mainmenu.MenuBackgroundManager;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
 import fun.enoughvisuals.utils.font.SolarIcons;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.render.ScreenScaleUtil;
 import fun.enoughvisuals.utils.sound.EnoughSoundPlayer;
 import fun.enoughvisuals.utils.system.ClientLanguage;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.RenderPipelines;
+import net.minecraft.client.gui.Click;
 import net.minecraft.client.texture.AbstractTexture;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
 import net.minecraft.client.gui.screen.option.OptionsScreen;
 import net.minecraft.client.gui.screen.world.SelectWorldScreen;
-import net.minecraft.client.render.RenderLayer;
 import net.minecraft.text.Text;
-import net.minecraft.util.Util;
 import net.minecraft.util.Identifier;
+import org.lwjgl.opengl.GL11;
 
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 
 public final class CustomMainMenuScreen extends Screen {
     private static final int WHITE = 0xFFFFFFFF;
     private static final int SUBTITLE = 0xFFB195E1;
-    private static final String DISCORD_URL = "https://dsc.gg/enoughvisuals";
-    private static final String TELEGRAM_URL = "https://t.me/enoughvisuals";
+    private static final String BRAND_NAME = "CloudVisuals";
+    private static final String LOGO_GLYPH = "\uF002";
 
     private final MainMenuAnimation animation = new MainMenuAnimation();
     private final AnimatedFloat pickerHover = new AnimatedFloat(0f, 240L, Easing.OUT_QUART);
-    private final AnimatedFloat discordHover = new AnimatedFloat(0f, 180L, Easing.OUT_QUART);
-    private final AnimatedFloat telegramHover = new AnimatedFloat(0f, 180L, Easing.OUT_QUART);
     private final AnimatedFloat languageHover = new AnimatedFloat(0f, 180L, Easing.OUT_QUART);
     private final List<MainMenuButton> buttons = new ArrayList<>();
     private Identifier filteredBackground;
@@ -52,7 +50,7 @@ public final class CustomMainMenuScreen extends Screen {
     private float virtualHeight;
 
     public CustomMainMenuScreen() {
-        super(Text.literal("Enough Visuals"));
+        super(Text.literal(BRAND_NAME));
     }
 
     @Override
@@ -99,8 +97,8 @@ public final class CustomMainMenuScreen extends Screen {
     }
 
     @Override
-    public void resize(MinecraftClient client, int width, int height) {
-        super.resize(client, width, height);
+    public void resize(int width, int height) {
+        super.resize(width, height);
         updateVirtualScreen();
         layoutButtons();
     }
@@ -131,36 +129,26 @@ public final class CustomMainMenuScreen extends Screen {
             button.tick(virtualMouseX, virtualMouseY - yOffset, 1f);
         }
 
-        ctx.getMatrices().push();
-        ctx.getMatrices().scale(screenScale, screenScale, 1.0f);
-        ctx.getMatrices().translate(0.0f, yOffset, 0.0f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().scale(screenScale, screenScale);
+        ctx.getMatrices().translate(0.0f, yOffset);
         renderHeader(ctx, scale, alpha, animation.openProgress());
         for (int i = 0; i < buttons.size(); i++) {
             float buttonAlpha = animation.buttonAlpha(i);
             float appear = animation.buttonProgress(i);
             buttons.get(i).render(ctx, scale, buttonAlpha, appear);
         }
-        renderBackgroundPickerButton(ctx, virtualMouseX, virtualMouseY, scale, 1f);
+        renderBackgroundPickerButton(ctx, virtualMouseX, virtualMouseY - yOffset, scale, 1f);
         renderSocialButtons(ctx, virtualMouseX, virtualMouseY - yOffset, scale, 1f);
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 
     private void renderSocialButtons(DrawContext ctx, float mouseX, float mouseY, float scale, float alpha) {
         float size = 18f * scale;
-        float gap = 4f * scale;
-        float x = virtualWidth * 0.5f - (size * 3f + gap * 2f) * 0.5f;
-        float fullH = 19.5f * scale;
-        float rowY = virtualHeight * 0.5f - 4f * scale
-                + (fullH + 4f * scale) * 3f + 1f * scale;
-        float y = rowY + fullH + 7f * scale;
-        float discord = itemProgress(5);
-        float telegram = itemProgress(6);
-        float language = itemProgress(7);
-        renderSocialButton(ctx, SolarIcons.DISCORD, x, y + rise(discord, scale), size,
-                mouseX, mouseY, alpha * discord, discordHover, 10.2f);
-        renderSocialButton(ctx, SolarIcons.TELEGRAM, x + size + gap, y + rise(telegram, scale), size,
-                mouseX, mouseY, alpha * telegram, telegramHover, 10.4f);
-        renderLanguageButton(ctx, x + (size + gap) * 2f, y + rise(language, scale), size,
+        float x = languageButtonX(scale, size);
+        float y = utilityRowY(scale);
+        float language = itemProgress(5);
+        renderLanguageButton(ctx, x, y + rise(language, scale), size,
                 mouseX, mouseY, alpha * language);
     }
 
@@ -179,10 +167,10 @@ public final class CustomMainMenuScreen extends Screen {
         languageHover.setTarget(hover ? 1f : 0f);
         float hoverValue = languageHover.value();
         float grow = 1f + hoverValue * 0.055f;
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(x + size * 0.5f, y + size * 0.5f, 0f);
-        ctx.getMatrices().scale(grow, grow, 1f);
-        ctx.getMatrices().translate(-(x + size * 0.5f), -(y + size * 0.5f), 0f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(x + size * 0.5f, y + size * 0.5f);
+        ctx.getMatrices().scale(grow, grow);
+        ctx.getMatrices().translate(-(x + size * 0.5f), -(y + size * 0.5f));
         float previousExponent = RenderUtil.pushSquircleExponent(2f);
         try {
             RenderUtil.drawRoundedRect(ctx, x, y, size, size, size * 0.5f,
@@ -194,53 +182,28 @@ public final class CustomMainMenuScreen extends Screen {
         float iconY = y + (size - CustomFontRenderer.getTextHeight(iconSize, FontWeight.SOLAR_ICONS)) * 0.5f + size * 0.04f;
         CustomFontRenderer.drawCenteredText(ctx, SolarIcons.LANGUAGE, x + size * 0.5f, iconY, iconSize,
                 RenderUtil.withAlpha(WHITE, alpha * (0.78f + hoverValue * 0.22f)), FontWeight.SOLAR_ICONS);
-        ctx.getMatrices().pop();
-    }
-
-    private void renderSocialButton(DrawContext ctx, String icon, float x, float y, float size,
-                                    float mouseX, float mouseY, float alpha, AnimatedFloat hoverAnimation,
-                                    float iconSize) {
-        boolean hover = mouseX >= x && mouseX <= x + size && mouseY >= y && mouseY <= y + size;
-        hoverAnimation.setTarget(hover ? 1f : 0f);
-        float hoverValue = hoverAnimation.value();
-        float grow = 1f + hoverValue * 0.055f;
-
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(x + size * 0.5f, y + size * 0.5f, 0f);
-        ctx.getMatrices().scale(grow, grow, 1f);
-        ctx.getMatrices().translate(-(x + size * 0.5f), -(y + size * 0.5f), 0f);
-        float previousExponent = RenderUtil.pushSquircleExponent(2f);
-        try {
-            RenderUtil.drawRoundedRect(ctx, x, y, size, size, size * 0.5f,
-                    RenderUtil.withAlpha(RenderUtil.lerpColor(0xFF151519, 0xFF252632, hoverValue), alpha * 0.94f));
-        } finally {
-            RenderUtil.restoreSquircleExponent(previousExponent);
-        }
-        float iconY = y + (size - CustomFontRenderer.getTextHeight(iconSize, FontWeight.SOLAR_ICONS)) * 0.5f;
-        CustomFontRenderer.drawCenteredText(ctx, icon, x + size * 0.5f, iconY, iconSize,
-                RenderUtil.withAlpha(WHITE, alpha * (0.78f + hoverValue * 0.22f)), FontWeight.SOLAR_ICONS);
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 
     private void renderBackgroundPickerButton(DrawContext ctx, float mouseX, float mouseY, float scale, float alpha) {
         String label = ClientLanguage.text("ui.main_menu.choose_background", "Выбрать фон");
         float textSize = 5.8f * scale;
         float iconSize = 9.5f * scale;
-        float w = CustomFontRenderer.getTextWidth(label, textSize, FontWeight.SEMIBOLD) + 30f * scale;
+        float w = pickerButtonWidth(label, scale);
         float h = 18f * scale;
-        float x = virtualWidth * 0.5f - w * 0.5f;
-        float y = virtualHeight - 27f * scale;
+        float x = pickerButtonX(w, scale);
+        float y = utilityRowY(scale);
         boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
-        float appear = itemProgress(8);
+        float appear = itemProgress(6);
         alpha *= appear;
         y += rise(appear, scale);
         pickerHover.setTarget(hover ? 1f : 0f);
         float hoverValue = pickerHover.value();
         float grow = 1f + hoverValue * 0.026f;
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(x + w * 0.5f, y + h * 0.5f, 0f);
-        ctx.getMatrices().scale(grow, grow, 1f);
-        ctx.getMatrices().translate(-(x + w * 0.5f), -(y + h * 0.5f), 0f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(x + w * 0.5f, y + h * 0.5f);
+        ctx.getMatrices().scale(grow, grow);
+        ctx.getMatrices().translate(-(x + w * 0.5f), -(y + h * 0.5f));
         RenderUtil.drawRoundedRect(ctx, x, y, w, h, h * 0.5f,
                 RenderUtil.withAlpha(RenderUtil.lerpColor(0xFF151515, 0xFF1F1F1F, hoverValue), alpha * 0.92f));
         float iconY = y + (h - CustomFontRenderer.getTextHeight(iconSize, FontWeight.CLICK_GUI)) * 0.5f - 0.3f * scale;
@@ -249,7 +212,7 @@ public final class CustomMainMenuScreen extends Screen {
         float textY = y + (h - CustomFontRenderer.getTextHeight(textSize, FontWeight.SEMIBOLD)) * 0.5f;
         CustomFontRenderer.drawText(ctx, label, x + 21f * scale, textY, textSize,
                 RenderUtil.withAlpha(WHITE, alpha), FontWeight.SEMIBOLD);
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 
     void resumeFromBackgroundPicker() {
@@ -284,15 +247,15 @@ public final class CustomMainMenuScreen extends Screen {
         layoutButtons();
 
         float scale = layoutScale();
-        ctx.getMatrices().push();
-        ctx.getMatrices().scale(screenScale, screenScale, 1.0f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().scale(screenScale, screenScale);
         renderHeader(ctx, scale, 1f, 1f);
         for (MainMenuButton button : buttons) {
             button.render(ctx, scale, 1f, 1f);
         }
         renderBackgroundPickerButton(ctx, -10000f, -10000f, scale, 1f);
         renderSocialButtons(ctx, -10000f, -10000f, scale, 1f);
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 
     void renderLanguagePickerBackdrop(DrawContext ctx) {
@@ -305,55 +268,104 @@ public final class CustomMainMenuScreen extends Screen {
             username = client.getSession().getUsername();
         }
 
-        float centerX = virtualWidth * 0.5f;
-        float centerY = virtualHeight * 0.5f;
-        float subtitleSize = 6.0f * scale;
-        float titleSize = 12.2f * scale;
-        float lineGap = 0.2f * scale;
+        float headerX = 32.0f * scale;
+        float headerY = 26.0f * scale;
+        float logoSize = 11.5f * scale;
+        float subtitleSize = 6.2f * scale;
+        float welcomeSize = 11.6f * scale;
+        float brandSize = 13.4f * scale;
+        float lineGap = 1.0f * scale;
 
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(0.0f, MainMenuAnimation.rise(appear, MainMenuAnimation.HEADER_RISE, scale), 0.0f);
-        CustomFontRenderer.drawCenteredText(ctx,
+        float logoWidth = CustomFontRenderer.getTextWidth(LOGO_GLYPH, logoSize, FontWeight.LOGO);
+        float subtitleY = headerY + (logoSize - CustomFontRenderer.getTextHeight(subtitleSize, FontWeight.REGULAR)) * 0.5f;
+        float welcomeY = headerY + logoSize + 5.5f * scale;
+        float brandY = welcomeY + CustomFontRenderer.getTextHeight(welcomeSize, FontWeight.BOLD) + lineGap;
+
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(0.0f, MainMenuAnimation.rise(appear, MainMenuAnimation.HEADER_RISE, scale));
+        CustomFontRenderer.drawText(ctx,
+                LOGO_GLYPH,
+                headerX,
+                headerY,
+                logoSize,
+                RenderUtil.withAlpha(WHITE, alpha),
+                FontWeight.LOGO);
+        CustomFontRenderer.drawText(ctx,
                 ClientLanguage.text("ui.main_menu.greeting", "Давно не виделись, %s").formatted(username),
-                centerX,
-                centerY - 63.0f * scale,
+                headerX + logoWidth + 6.0f * scale,
+                subtitleY,
                 subtitleSize,
                 RenderUtil.withAlpha(SUBTITLE, alpha),
                 FontWeight.REGULAR);
-        CustomFontRenderer.drawCenteredText(ctx,
+        CustomFontRenderer.drawText(ctx,
                 ClientLanguage.text("ui.main_menu.welcome", "Добро пожаловать в"),
-                centerX,
-                centerY - 55.5f * scale,
-                titleSize,
+                headerX,
+                welcomeY,
+                welcomeSize,
                 RenderUtil.withAlpha(WHITE, alpha),
                 FontWeight.BOLD);
-        CustomFontRenderer.drawCenteredText(ctx,
-                "Enough Visuals!",
-                centerX,
-                centerY - 55.5f * scale + CustomFontRenderer.getTextHeight(titleSize, FontWeight.BOLD) + lineGap,
-                titleSize,
+        CustomFontRenderer.drawText(ctx,
+                BRAND_NAME + "!",
+                headerX,
+                brandY,
+                brandSize,
                 RenderUtil.withAlpha(WHITE, alpha),
                 FontWeight.BOLD);
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
+    }
+
+    private float panelWidth(float scale) {
+        return 160.0f * scale;
+    }
+
+    private float panelX(float scale) {
+        return virtualWidth - panelWidth(scale) - 28.0f * scale;
+    }
+
+    private float panelTopY(float scale) {
+        return 26.0f * scale;
+    }
+
+    private float splitRowY(float scale) {
+        float fullH = 19.5f * scale;
+        float gap = 4.0f * scale;
+        return panelTopY(scale) + (fullH + gap) * 3.0f + 1.0f * scale;
+    }
+
+    private float utilityRowY(float scale) {
+        return splitRowY(scale) + 19.5f * scale + 7.0f * scale;
+    }
+
+    private float languageButtonX(float scale, float size) {
+        return panelX(scale) + panelWidth(scale) - size;
+    }
+
+    private float pickerButtonWidth(String label, float scale) {
+        return CustomFontRenderer.getTextWidth(label, 5.8f * scale, FontWeight.SEMIBOLD) + 30f * scale;
+    }
+
+    private float pickerButtonX(float pickerW, float scale) {
+        float languageSize = 18.0f * scale;
+        return languageButtonX(scale, languageSize) - 5.0f * scale - pickerW;
     }
 
     private void layoutButtons() {
         if (buttons.size() < 5) return;
 
         float scale = layoutScale();
-        float fullW = 160.0f * scale;
+        float fullW = panelWidth(scale);
         float fullH = 19.5f * scale;
         float gap = 4.0f * scale;
         float splitGap = 4.5f * scale;
         float halfW = (fullW - splitGap) * 0.5f;
-        float x = virtualWidth * 0.5f - fullW * 0.5f;
-        float y = virtualHeight * 0.5f - 4.0f * scale;
+        float x = panelX(scale);
+        float y = panelTopY(scale);
 
         buttons.get(0).setBounds(x, y, fullW, fullH);
         buttons.get(1).setBounds(x, y + (fullH + gap), fullW, fullH);
         buttons.get(2).setBounds(x, y + (fullH + gap) * 2.0f, fullW, fullH);
 
-        float rowY = y + (fullH + gap) * 3.0f + 1.0f * scale;
+        float rowY = splitRowY(scale);
         buttons.get(3).setBounds(x, rowY, halfW, fullH);
         buttons.get(4).setBounds(x + halfW + splitGap, rowY, halfW, fullH);
     }
@@ -403,9 +415,6 @@ public final class CustomMainMenuScreen extends Screen {
             sourceX = (backgroundWidth - sourceW) * 0.5f;
         }
 
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
         drawBackgroundPass(ctx, background, backgroundWidth, backgroundHeight, sourceX, sourceY, sourceW, sourceH, 0.0f, 0.0f, 1.0f);
         if (soften) {
             drawBackgroundPass(ctx, background, backgroundWidth, backgroundHeight, sourceX, sourceY, sourceW, sourceH, 0.45f, 0.0f, 0.055f);
@@ -417,20 +426,18 @@ public final class CustomMainMenuScreen extends Screen {
             drawBackgroundPass(ctx, background, backgroundWidth, backgroundHeight, sourceX, sourceY, sourceW, sourceH, 0.35f, -0.35f, 0.035f);
             drawBackgroundPass(ctx, background, backgroundWidth, backgroundHeight, sourceX, sourceY, sourceW, sourceH, -0.35f, -0.35f, 0.035f);
         }
-        ctx.draw();
-        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
-        RenderSystem.disableBlend();
+        GlBridge.flushGui();
     }
 
     private void drawBackgroundPass(DrawContext ctx, Identifier background, int backgroundWidth, int backgroundHeight,
                                     float sourceX, float sourceY, int sourceW, int sourceH,
                                     float offsetX, float offsetY, float alpha) {
-        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, alpha);
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(offsetX, offsetY, 0.0f);
-        ctx.drawTexture(RenderLayer::getGuiTextured, background, 0, 0, sourceX, sourceY,
-                width, height, sourceW, sourceH, backgroundWidth, backgroundHeight);
-        ctx.getMatrices().pop();
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(offsetX, offsetY);
+        ctx.drawTexture(RenderPipelines.GUI_TEXTURED, background, 0, 0, sourceX, sourceY,
+                width, height, sourceW, sourceH, backgroundWidth, backgroundHeight,
+                RenderUtil.withAlpha(0xFFFFFFFF, alpha));
+        ctx.getMatrices().popMatrix();
     }
 
     private void configureBackgroundFiltering() {
@@ -439,8 +446,12 @@ public final class CustomMainMenuScreen extends Screen {
 
         try {
             AbstractTexture texture = client.getTextureManager().getTexture(background);
-            if (texture != null) {
-                texture.setFilter(true, true);
+            int glId = GlBridge.textureGlId(texture);
+            if (glId != 0) {
+                GlStateManager._bindTexture(glId);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+                GlStateManager._bindTexture(0);
                 filteredBackground = background;
             }
         } catch (Throwable ignored) {
@@ -482,60 +493,44 @@ public final class CustomMainMenuScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(Click click, boolean doubled) {
+        double mouseX = click.x();
+        double mouseY = click.y();
+        int button = click.button();
         if (button == 0) {
             updateVirtualScreen();
             float yOffset = animation.slideOffset(layoutScale());
             float virtualMouseX = ScreenScaleUtil.screenToVirtual(mouseX);
             float virtualMouseY = ScreenScaleUtil.screenToVirtual(mouseY);
             float scale = layoutScale();
+            float adjustedMouseY = virtualMouseY - yOffset;
             String backgroundLabel = ClientLanguage.text("ui.main_menu.choose_background", "Выбрать фон");
-            float pickerW = CustomFontRenderer.getTextWidth(backgroundLabel, 5.8f * scale, FontWeight.SEMIBOLD) + 30f * scale;
+            float pickerW = pickerButtonWidth(backgroundLabel, scale);
             float pickerH = 18f * scale;
-            float pickerX = virtualWidth * 0.5f - pickerW * 0.5f;
-            float pickerY = virtualHeight - 27f * scale;
+            float pickerX = pickerButtonX(pickerW, scale);
+            float pickerY = utilityRowY(scale);
             if (virtualMouseX >= pickerX && virtualMouseX <= pickerX + pickerW
-                    && virtualMouseY >= pickerY && virtualMouseY <= pickerY + pickerH) {
+                    && adjustedMouseY >= pickerY && adjustedMouseY <= pickerY + pickerH) {
                 EnoughSoundPlayer.playScroll();
                 client.setScreen(new BackgroundPickerScreen(this));
                 return true;
             }
             float socialSize = 18f * scale;
-            float socialGap = 4f * scale;
-            float socialX = virtualWidth * 0.5f - (socialSize * 3f + socialGap * 2f) * 0.5f;
-            float fullH = 19.5f * scale;
-            float rowY = virtualHeight * 0.5f - 4f * scale
-                    + (fullH + 4f * scale) * 3f + 1f * scale;
-            float socialY = rowY + fullH + 7f * scale + yOffset;
-            if (virtualMouseY >= socialY && virtualMouseY <= socialY + socialSize) {
-                if (virtualMouseX >= socialX && virtualMouseX <= socialX + socialSize) {
-                    openUrl(DISCORD_URL);
-                    return true;
-                }
-                float telegramX = socialX + socialSize + socialGap;
-                if (virtualMouseX >= telegramX && virtualMouseX <= telegramX + socialSize) {
-                    openUrl(TELEGRAM_URL);
-                    return true;
-                }
-                float languageX = socialX + (socialSize + socialGap) * 2f;
-                if (virtualMouseX >= languageX && virtualMouseX <= languageX + socialSize) {
-                    EnoughSoundPlayer.playScroll();
-                    client.setScreen(new LanguagePickerScreen(this));
-                    return true;
-                }
+            float languageX = languageButtonX(scale, socialSize);
+            float socialY = utilityRowY(scale);
+            if (adjustedMouseY >= socialY && adjustedMouseY <= socialY + socialSize
+                    && virtualMouseX >= languageX && virtualMouseX <= languageX + socialSize) {
+                EnoughSoundPlayer.playScroll();
+                client.setScreen(new LanguagePickerScreen(this));
+                return true;
             }
             for (MainMenuButton menuButton : buttons) {
-                if (menuButton.click(virtualMouseX, virtualMouseY - yOffset)) {
+                if (menuButton.click(virtualMouseX, adjustedMouseY)) {
                     return true;
                 }
             }
         }
-        return super.mouseClicked(mouseX, mouseY, button);
-    }
-
-    private void openUrl(String url) {
-        EnoughSoundPlayer.playScroll();
-        Util.getOperatingSystem().open(URI.create(url));
+        return super.mouseClicked(click, doubled);
     }
 
     @Override

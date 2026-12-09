@@ -217,13 +217,13 @@ public class DragAndDrop {
         float a = RenderUtil.easeOutQuad(hoverAnim);
 
         float hudScale = HudElement.hudScale();
-        ctx.getMatrices().push();
-        ctx.getMatrices().scale(hudScale, hudScale, 1f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().scale(hudScale, hudScale);
         RenderUtil.drawRoundedOutline(ctx, x, y, w, h, 9f, 1f,
                 RenderUtil.withAlpha(0xFFFFFF, a * 0.40f));
         RenderUtil.drawRoundedOutline(ctx, x + 0.5f, y + 0.5f, w - 1f, h - 1f, 8.5f, 0.6f,
                 RenderUtil.withAlpha(CustomTheme.hudAccent(), a * 0.26f));
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 
     public HudElement getHovered() {

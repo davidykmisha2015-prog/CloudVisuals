@@ -11,11 +11,9 @@ import fun.enoughvisuals.systems.modules.modules.utils.SendCord;
 import fun.enoughvisuals.systems.modules.modules.utils.SpecBind;
 import fun.enoughvisuals.ui.clickgui.MenuScreen;
 import fun.enoughvisuals.utils.sound.EnoughSoundPlayer;
-import fun.enoughvisuals.systems.emotions.EmotionWheelManager;
-import fun.enoughvisuals.systems.graffiti.GraffitiManager;
-import fun.enoughvisuals.systems.modules.modules.visual.WebPanels;
 import net.minecraft.client.Keyboard;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.input.KeyInput;
 import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -31,28 +29,10 @@ public abstract class KeyInputMixin {
 
     @Shadow @Final private MinecraftClient client;
 
-    @Inject(method = "onKey", at = @At("HEAD"), cancellable = true)
-    private void enough$onKey(long window, int key, int scancode, int action, int modifiers, CallbackInfo ci) {
-        WebPanels webPanels = WebPanels.getInstance();
-        if (webPanels != null && client.currentScreen == null && webPanels.handleRotationKey(key)) {
-            ci.cancel();
-            return;
-        }
-        if (webPanels != null && webPanels.isBrowserFocused()) {
-            if (webPanels.forwardKeySafe(key, scancode, modifiers, action)) {
-                ci.cancel();
-                return;
-            }
-        }
-        if (key != GLFW.GLFW_KEY_UNKNOWN && key >= 0 && EmotionWheelManager.getInstance().onKey(key, action)) {
-            ci.cancel();
-            return;
-        }
-        if (key != GLFW.GLFW_KEY_UNKNOWN && key >= 0 && GraffitiManager.getInstance().onKey(key, action)) {
-            ci.cancel();
-            return;
-        }
-        if (action != GLFW.GLFW_PRESS) return;
+    @Inject(method = "onKey", at = @At("HEAD"))
+    private void enough$onKey(long window, int action, KeyInput input, CallbackInfo ci) {
+        if (action != GLFW.GLFW_PRESS || input == null) return;
+        int key = input.key();
         if (key == GLFW.GLFW_KEY_UNKNOWN || key < 0) return;
 
         if (key == GLFW.GLFW_KEY_F11) {
@@ -87,15 +67,6 @@ public abstract class KeyInputMixin {
             client.getWindow().setFullscreenVideoMode(Optional.empty());
             client.options.write();
         } catch (Throwable ignored) {
-        }
-    }
-
-    @Inject(method = "onChar", at = @At("HEAD"), cancellable = true)
-    private void enough$onChar(long window, int codepoint, int modifiers, CallbackInfo ci) {
-        WebPanels webPanels = WebPanels.getInstance();
-        if (webPanels != null && webPanels.isBrowserFocused()) {
-            webPanels.forwardChar(codepoint, modifiers);
-            ci.cancel();
         }
     }
 }

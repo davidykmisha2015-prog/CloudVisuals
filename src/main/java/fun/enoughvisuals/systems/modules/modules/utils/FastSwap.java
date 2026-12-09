@@ -93,7 +93,7 @@ public class FastSwap extends Module {
         java.util.Optional<Integer> hotbar = ClientActionUtil.findHotbar(predicate);
         if (hotbar.isPresent()) {
             targetHotbarSlot = hotbar.get();
-            originalHotbarSlot = mc.player.getInventory().selectedSlot;
+            originalHotbarSlot = mc.player.getInventory().getSelectedSlot();
             swapStep = 0;
             swapDelay = 2;
             return;
@@ -134,7 +134,7 @@ public class FastSwap extends Module {
                 }
             }
             if (freeHotbar == -1) {
-                freeHotbar = mc.player.getInventory().selectedSlot;
+                freeHotbar = mc.player.getInventory().getSelectedSlot();
             }
 
             if (ClientActionUtil.swapToHotbar(pendingInvSlot, freeHotbar)) {
@@ -142,7 +142,7 @@ public class FastSwap extends Module {
                 ClientActionUtil.setSilentInventory(false);
                 mc.setScreen(null);
                 targetHotbarSlot = freeHotbar;
-                originalHotbarSlot = mc.player.getInventory().selectedSlot;
+                originalHotbarSlot = mc.player.getInventory().getSelectedSlot();
                 swapStep = 0;
                 swapDelay = 2;
             }
@@ -154,7 +154,7 @@ public class FastSwap extends Module {
             if (swapDelay-- > 0) return;
 
             if (swapStep == 0) {
-                mc.player.getInventory().selectedSlot = targetHotbarSlot;
+                mc.player.getInventory().setSelectedSlot(targetHotbarSlot);
                 swapStep = -1;
             }
         }
@@ -175,7 +175,6 @@ public class FastSwap extends Module {
 
     private void stopMovement() {
         if (mc.player == null || mc.player.input == null) return;
-        mc.player.input.movementForward = 0;
-        mc.player.input.movementSideways = 0;
+        mc.player.input.playerInput = net.minecraft.util.PlayerInput.DEFAULT;
     }
 }

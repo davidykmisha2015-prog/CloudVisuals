@@ -1,9 +1,12 @@
 package fun.enoughvisuals.ui.mainmenu;
 
+import com.mojang.blaze3d.opengl.GlStateManager;
+import fun.enoughvisuals.utils.render.GlBridge;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.util.Identifier;
+import org.lwjgl.opengl.GL11;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -74,9 +77,15 @@ public final class MenuBackgroundPreviewCache {
     private static void register(MinecraftClient client, MenuBackgroundManager.Entry entry, NativeImage image) {
         try {
             Identifier id = Identifier.of("enough", "mainmenu/preview_" + entry.id().replace('-', '_'));
-            NativeImageBackedTexture texture = new NativeImageBackedTexture(image);
-            texture.setFilter(true, true);
+            NativeImageBackedTexture texture = new NativeImageBackedTexture(() -> "enough_bg_preview_" + entry.id(), image);
             client.getTextureManager().registerTexture(id, texture);
+            int glId = GlBridge.textureGlId(texture);
+            if (glId != 0) {
+                GlStateManager._bindTexture(glId);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+                GlStateManager._bindTexture(0);
+            }
             TEXTURES.put(entry, id);
             RETRY_AFTER.remove(entry);
         } catch (Exception ex) {

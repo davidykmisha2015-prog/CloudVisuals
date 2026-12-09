@@ -1,26 +1,23 @@
 package fun.enoughvisuals.mixins.minecraft.client.gui.screen;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import fun.enoughvisuals.systems.config.CfgCommand;
 import fun.enoughvisuals.systems.friends.FriendRepo;
 import fun.enoughvisuals.systems.gps.GpsSystem;
-import fun.enoughvisuals.systems.hud.HudElement;
 import fun.enoughvisuals.systems.hud.ContextMenu;
 import fun.enoughvisuals.systems.hud.DragAndDrop;
 import fun.enoughvisuals.systems.hud.Grid;
-import fun.enoughvisuals.systems.modules.modules.visual.Animations;
 import fun.enoughvisuals.systems.modules.modules.client.CustomTheme;
+import fun.enoughvisuals.systems.modules.modules.visual.Animations;
 import fun.enoughvisuals.systems.modules.modules.visual.MouseParticles;
-import fun.enoughvisuals.ui.clickgui.MenuScreen;
-import fun.enoughvisuals.utils.font.CustomFontRenderer;
-import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
-import fun.enoughvisuals.utils.render.RenderUtil;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.blur.GlassUtil;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.client.input.KeyInput;
 import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -43,10 +40,10 @@ public abstract class ChatScreenMixin extends Screen {
     private String enough$friendSuggestion = null;
 
     @Unique
-    private boolean enough$chatFieldTransformPushed = false;
+    private boolean enough$chatFieldBackgroundTransformPushed = false;
 
     @Unique
-    private boolean enough$chatFieldBackgroundTransformPushed = false;
+    private boolean enough$chatFieldTransformPushed = false;
 
     protected ChatScreenMixin() {
         super(null);
@@ -67,11 +64,8 @@ public abstract class ChatScreenMixin extends Screen {
 
         float progress = animations.chatOpenProgress(true);
         float offsetY = (1f - progress) * 18f;
-        float alpha = 0.28f + 0.72f * progress;
-
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(0f, offsetY, 0f);
-        RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(0f, offsetY);
         enough$chatFieldBackgroundTransformPushed = true;
     }
 
@@ -81,13 +75,12 @@ public abstract class ChatScreenMixin extends Screen {
             shift = At.Shift.AFTER))
     private void enough$popChatInputBackgroundAnimation(DrawContext ctx, int mx, int my, float delta, CallbackInfo ci) {
         if (!enough$chatFieldBackgroundTransformPushed) return;
-        ctx.getMatrices().pop();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        ctx.getMatrices().popMatrix();
         enough$chatFieldBackgroundTransformPushed = false;
     }
 
     @Inject(method = "render", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/gui/widget/TextFieldWidget;render(Lnet/minecraft/client/gui/DrawContext;IIF)V"))
+            target = "Lnet/minecraft/client/gui/screen/Screen;render(Lnet/minecraft/client/gui/DrawContext;IIF)V"))
     private void enough$pushChatInputAnimation(DrawContext ctx, int mx, int my, float delta, CallbackInfo ci) {
         enough$chatFieldTransformPushed = false;
         Animations animations = Animations.active();
@@ -95,26 +88,23 @@ public abstract class ChatScreenMixin extends Screen {
 
         float progress = animations.chatOpenProgress(true);
         float offsetY = (1f - progress) * 18f;
-        float alpha = 0.28f + 0.72f * progress;
-
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(0f, offsetY, 0f);
-        RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(0f, offsetY);
         enough$chatFieldTransformPushed = true;
     }
 
     @Inject(method = "render", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/gui/widget/TextFieldWidget;render(Lnet/minecraft/client/gui/DrawContext;IIF)V",
+            target = "Lnet/minecraft/client/gui/screen/Screen;render(Lnet/minecraft/client/gui/DrawContext;IIF)V",
             shift = At.Shift.AFTER))
     private void enough$popChatInputAnimation(DrawContext ctx, int mx, int my, float delta, CallbackInfo ci) {
         if (!enough$chatFieldTransformPushed) return;
-        ctx.getMatrices().pop();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        ctx.getMatrices().popMatrix();
         enough$chatFieldTransformPushed = false;
     }
 
     @Inject(method = "render", at = @At("TAIL"))
     private void enough$render(DrawContext ctx, int mx, int my, float delta, CallbackInfo ci) {
+        GlBridge.flushGui();
         DragAndDrop dad = DragAndDrop.getInstance();
         if (!ContextMenu.isVisible()) {
             dad.updateHover(mx, my);
@@ -126,8 +116,6 @@ public abstract class ChatScreenMixin extends Screen {
             GlassUtil.skipFrame();
         }
 
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-
         Grid.render(ctx, delta, dad.isDragging());
         dad.renderHoverOverlay(ctx, mx, my, delta);
         ContextMenu.render(ctx, mx, my, delta);
@@ -136,10 +124,10 @@ public abstract class ChatScreenMixin extends Screen {
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
-    private void enough$mouseClicked(double mouseX, double mouseY, int button,
-                                     CallbackInfoReturnable<Boolean> cir) {
-        float mx = (float) mouseX;
-        float my = (float) mouseY;
+    private void enough$mouseClicked(Click click, boolean doubled, CallbackInfoReturnable<Boolean> cir) {
+        float mx = (float) click.x();
+        float my = (float) click.y();
+        int button = click.button();
 
         if (ContextMenu.isVisible() && ContextMenu.mouseClicked(mx, my, button)) {
             cir.setReturnValue(true);
@@ -174,30 +162,30 @@ public abstract class ChatScreenMixin extends Screen {
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (ContextMenu.mouseReleased((float) mouseX, (float) mouseY, button)) {
+    public boolean mouseReleased(Click click) {
+        if (ContextMenu.mouseReleased((float) click.x(), (float) click.y(), click.button())) {
             return true;
         }
 
-        if (button == 0 && enough$dragging) {
+        if (click.button() == 0 && enough$dragging) {
             DragAndDrop.getInstance().stopDrag();
             enough$dragging = false;
             return true;
         }
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(click);
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
-        if (ContextMenu.mouseDragged((float) mouseX, (float) mouseY, button)) {
+    public boolean mouseDragged(Click click, double deltaX, double deltaY) {
+        if (ContextMenu.mouseDragged((float) click.x(), (float) click.y(), click.button())) {
             return true;
         }
 
-        if (button == 0 && enough$dragging) {
-            DragAndDrop.getInstance().drag((float) mouseX, (float) mouseY);
+        if (click.button() == 0 && enough$dragging) {
+            DragAndDrop.getInstance().drag((float) click.x(), (float) click.y());
             return true;
         }
-        return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+        return super.mouseDragged(click, deltaX, deltaY);
     }
 
     @Inject(method = "mouseScrolled", at = @At("HEAD"), cancellable = true)
@@ -210,8 +198,8 @@ public abstract class ChatScreenMixin extends Screen {
     }
 
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
-    private void enough$friendSuggestionTab(int keyCode, int scanCode, int modifiers, CallbackInfoReturnable<Boolean> cir) {
-        if (keyCode == GLFW.GLFW_KEY_TAB && enough$friendSuggestion != null && !enough$friendSuggestion.isEmpty()) {
+    private void enough$friendSuggestionTab(KeyInput input, CallbackInfoReturnable<Boolean> cir) {
+        if (input.key() == GLFW.GLFW_KEY_TAB && enough$friendSuggestion != null && !enough$friendSuggestion.isEmpty()) {
             chatField.write(enough$friendSuggestion);
             enough$updateFriendSuggestion();
             cir.setReturnValue(true);

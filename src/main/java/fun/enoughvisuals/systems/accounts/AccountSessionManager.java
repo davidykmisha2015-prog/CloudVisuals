@@ -34,8 +34,7 @@ public final class AccountSessionManager {
                 profile.uuid(),
                 "",
                 Optional.empty(),
-                Optional.empty(),
-                Session.AccountType.LEGACY
+                Optional.empty()
         );
         apply(client, session, ProfileKeys.MISSING);
         AccountRepository.saveSelected(profile.name());

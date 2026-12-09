@@ -1,6 +1,7 @@
 package fun.enoughvisuals.mixins.minecraft.world;
 
 import fun.enoughvisuals.systems.modules.modules.visual.WorldTweaks;
+import net.minecraft.client.world.ClientWorld;
 import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,6 +13,7 @@ public class WorldCustomWeatherMixin {
 
     @Inject(method = "getTimeOfDay", at = @At("HEAD"), cancellable = true)
     private void enough$customTimeOfDay(CallbackInfoReturnable<Long> cir) {
+        if (!(((Object) this) instanceof ClientWorld)) return;
         WorldTweaks wt = WorldTweaks.active();
         if (wt != null && wt.overridesTime()) {
             cir.setReturnValue(wt.timeOfDay());
@@ -20,6 +22,7 @@ public class WorldCustomWeatherMixin {
 
     @Inject(method = "getRainGradient", at = @At("HEAD"), cancellable = true)
     private void enough$customRainGradient(float delta, CallbackInfoReturnable<Float> cir) {
+        if (!(((Object) this) instanceof ClientWorld)) return;
         WorldTweaks wt = WorldTweaks.active();
         if (wt != null && wt.overridesWeather()) {
             float g = wt.rainGradient();
@@ -29,6 +32,7 @@ public class WorldCustomWeatherMixin {
 
     @Inject(method = "getThunderGradient", at = @At("HEAD"), cancellable = true)
     private void enough$customThunderGradient(float delta, CallbackInfoReturnable<Float> cir) {
+        if (!(((Object) this) instanceof ClientWorld)) return;
         WorldTweaks wt = WorldTweaks.active();
         if (wt != null && wt.overridesWeather()) {
             float g = wt.thunderGradient();

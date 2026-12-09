@@ -1,5 +1,6 @@
 package fun.enoughvisuals.mixins.minecraft.client.gui.screen;
 
+import fun.enoughvisuals.systems.modules.modules.visual.Blur;
 import fun.enoughvisuals.utils.render.blur.GlassUtil;
 import fun.enoughvisuals.ui.mainmenu.MenuBackgroundManager;
 import net.minecraft.client.MinecraftClient;
@@ -33,7 +34,7 @@ public abstract class ScreenBackgroundMixin {
 
     @Inject(method = "renderInGameBackground", at = @At("HEAD"), cancellable = true, require = 0)
     private void enough$skipInGameGradient(DrawContext context, CallbackInfo ci) {
-        if (enough$hasWorld()) {
+        if (enough$hasWorldForGradient()) {
             enough$drawBlurredBackground(context);
             ci.cancel();
         }
@@ -43,6 +44,15 @@ public abstract class ScreenBackgroundMixin {
         MinecraftClient client = MinecraftClient.getInstance();
         return client != null && client.world != null
                 && !(client.currentScreen instanceof HandledScreen<?>);
+    }
+
+    private boolean enough$hasWorldForGradient() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null || client.world == null) return false;
+        if (client.currentScreen instanceof HandledScreen<?>) {
+            return Blur.isActiveForGameMenus();
+        }
+        return true;
     }
 
     private boolean enough$useSelectedMenuBackground() {

@@ -1,21 +1,16 @@
 package fun.enoughvisuals.systems.modules.modules.visual;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.modules.Module;
 import fun.enoughvisuals.systems.modules.api.Category;
 import fun.enoughvisuals.systems.modules.api.Register;
 import fun.enoughvisuals.systems.modules.settings.ColorSetting;
 import fun.enoughvisuals.systems.modules.settings.SliderSetting;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.ShapeContext;
-import net.minecraft.client.gl.ShaderProgramKeys;
-import net.minecraft.client.render.BufferBuilder;
-import net.minecraft.client.render.BufferRenderer;
-import net.minecraft.client.render.Tessellator;
-import net.minecraft.client.render.VertexFormat;
-import net.minecraft.client.render.VertexFormats;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.shape.VoxelShape;
@@ -48,7 +43,7 @@ public class JumpEffect extends Module {
 
     public static void renderInWorld(WorldRenderContext context) {
         if (INSTANCE == null || !INSTANCE.isEnabled()) return;
-        if (mc.player == null || mc.world == null || context.matrixStack() == null || context.camera() == null) return;
+        if (mc.player == null || mc.world == null || context.matrices() == null || mc.gameRenderer.getCamera() == null) return;
         INSTANCE.render(context);
     }
 
@@ -82,18 +77,17 @@ public class JumpEffect extends Module {
     private void render(WorldRenderContext context) {
         if (waveEffects.isEmpty()) return;
 
-        Vec3d camera = context.camera().getPos();
-        Matrix4f matrix = context.matrixStack().peek().getPositionMatrix();
+        Vec3d camera = mc.gameRenderer.getCamera().getCameraPos();
+        Matrix4f matrix = context.matrices().peek().getPositionMatrix();
         int previousDepthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
         boolean previousDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
 
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableCull();
-        RenderSystem.depthMask(false);
-        RenderSystem.enableDepthTest();
-        RenderSystem.depthFunc(GL11.GL_LEQUAL);
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+        GlStateManager._disableCull();
+        GlStateManager._depthMask(false);
+        GlStateManager._enableDepthTest();
+        GlStateManager._depthFunc(GL11.GL_LEQUAL);
 
         Iterator<WaveEffect> iterator = waveEffects.iterator();
         while (iterator.hasNext()) {
@@ -105,13 +99,13 @@ public class JumpEffect extends Module {
             wave.render(matrix, camera);
         }
 
-        RenderSystem.lineWidth(1.0f);
-        RenderSystem.depthFunc(previousDepthFunc);
-        RenderSystem.depthMask(previousDepthMask);
-        RenderSystem.enableDepthTest();
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        GL11.glLineWidth(1.0f);
+        GlStateManager._depthFunc(previousDepthFunc);
+        GlStateManager._depthMask(previousDepthMask);
+        GlStateManager._enableDepthTest();
+        GlStateManager._enableCull();
+        GlStateManager._disableBlend();
+        GlBridge.resetVanillaGlState();
     }
 
     private final class WaveEffect {
@@ -187,7 +181,7 @@ public class JumpEffect extends Module {
         double dy = pos.getY() - camera.y;
         double dz = pos.getZ() - camera.z;
 
-        BufferBuilder fillBuffer = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        GlBridge.Batch fillBuffer = GlBridge.Batch.posColor(GlBridge.MODE_QUADS);
         shape.forEachBox((minX, minY, minZ, maxX, maxY, maxZ) -> {
             float x1 = (float) (dx + minX) - SHAPE_OFFSET;
             float y1 = (float) (dy + minY) - SHAPE_OFFSET;
@@ -197,16 +191,16 @@ public class JumpEffect extends Module {
             float z2 = (float) (dz + maxZ) + SHAPE_OFFSET;
             colorBox(fillBuffer, matrix, x1, y1, z1, x2, y2, z2, fill);
         });
-        BufferRenderer.drawWithGlobalProgram(fillBuffer.end());
+        fillBuffer.drawWorld();
 
-        RenderSystem.lineWidth(1.5f);
-        BufferBuilder lineBuffer = Tessellator.getInstance().begin(VertexFormat.DrawMode.LINES, VertexFormats.POSITION_COLOR);
+        GL11.glLineWidth(1.5f);
+        GlBridge.Batch lineBuffer = GlBridge.Batch.posColor(GL11.GL_LINES);
         shape.forEachEdge((x1, y1, z1, x2, y2, z2) ->
                 line(lineBuffer, matrix, dx, dy, dz, x1, y1, z1, x2, y2, z2, line));
-        BufferRenderer.drawWithGlobalProgram(lineBuffer.end());
+        lineBuffer.drawWorld();
     }
 
-    private void colorBox(BufferBuilder buffer, Matrix4f matrix, float x1, float y1, float z1, float x2, float y2, float z2, float[] color) {
+    private void colorBox(GlBridge.Batch buffer, Matrix4f matrix, float x1, float y1, float z1, float x2, float y2, float z2, float[] color) {
         colorQuad(buffer, matrix, x1, y2, z1, x1, y2, z2, x2, y2, z2, x2, y2, z1, color);
         colorQuad(buffer, matrix, x1, y1, z1, x2, y1, z1, x2, y1, z2, x1, y1, z2, color);
         colorQuad(buffer, matrix, x1, y1, z1, x1, y2, z1, x2, y2, z1, x2, y1, z1, color);
@@ -215,14 +209,14 @@ public class JumpEffect extends Module {
         colorQuad(buffer, matrix, x2, y1, z1, x2, y2, z1, x2, y2, z2, x2, y1, z2, color);
     }
 
-    private void colorQuad(BufferBuilder buffer, Matrix4f matrix, float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz, float dx, float dy, float dz, float[] color) {
+    private void colorQuad(GlBridge.Batch buffer, Matrix4f matrix, float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz, float dx, float dy, float dz, float[] color) {
         buffer.vertex(matrix, ax, ay, az).color(color[0], color[1], color[2], color[3]);
         buffer.vertex(matrix, bx, by, bz).color(color[0], color[1], color[2], color[3]);
         buffer.vertex(matrix, cx, cy, cz).color(color[0], color[1], color[2], color[3]);
         buffer.vertex(matrix, dx, dy, dz).color(color[0], color[1], color[2], color[3]);
     }
 
-    private void line(BufferBuilder buffer, Matrix4f matrix, double dx, double dy, double dz, double x1, double y1, double z1, double x2, double y2, double z2, float[] color) {
+    private void line(GlBridge.Batch buffer, Matrix4f matrix, double dx, double dy, double dz, double x1, double y1, double z1, double x2, double y2, double z2, float[] color) {
         buffer.vertex(matrix, (float) (dx + x1), (float) (dy + y1), (float) (dz + z1)).color(color[0], color[1], color[2], color[3]);
         buffer.vertex(matrix, (float) (dx + x2), (float) (dy + y2), (float) (dz + z2)).color(color[0], color[1], color[2], color[3]);
     }

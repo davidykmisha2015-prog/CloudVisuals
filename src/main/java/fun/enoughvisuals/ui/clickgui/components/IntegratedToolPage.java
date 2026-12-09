@@ -1,6 +1,5 @@
 package fun.enoughvisuals.ui.clickgui.components;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import fun.enoughvisuals.systems.config.ConfigSystem;
 import fun.enoughvisuals.systems.friends.FriendRepo;
 import fun.enoughvisuals.systems.gps.GpsSystem;
@@ -13,6 +12,7 @@ import fun.enoughvisuals.ui.clickgui.MenuScreen;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
 import fun.enoughvisuals.utils.font.SolarIcons;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.render.StencilUtil;
 import fun.enoughvisuals.utils.sound.EnoughSoundPlayer;
@@ -39,8 +39,8 @@ public final class IntegratedToolPage {
         GPS(SolarIcons.WAYPOINT, "ui.client_tools.gps.title", "Метки"),
         MACROS(SolarIcons.MACROS, "ui.macros.title", "Макросы"),
         INVENTORIES(SolarIcons.INVENTORY, "ui.inventory_manager.title", "Инвентари"),
-        COSMETICS(SolarIcons.COSMETICS, "ui.client_tools.cosmetics.title", "Косметика"),
-        EVENTS(SolarIcons.EVENTS, "ui.client_tools.events.title", "Ивенты");
+        EVENTS(SolarIcons.EVENTS, "ui.client_tools.events.title", "Ивенты"),
+        COSMETICS(SolarIcons.COSMETICS, "ui.client_tools.cosmetics.title", "Косметика");
 
         private final String icon;
         private final String languageKey;
@@ -64,15 +64,15 @@ public final class IntegratedToolPage {
                 case GPS -> "tool:gps";
                 case MACROS -> ServerRestrictions.MACROS_TOOL;
                 case INVENTORIES -> "tool:inventory_manager";
-                case COSMETICS -> "tool:cosmetics";
                 case EVENTS -> "tool:events";
+                case COSMETICS -> "tool:cosmetics";
             };
         }
     }
 
     private final EnumMap<Type, PageState> states = new EnumMap<>(Type.class);
-    private final CosmeticsToolPage cosmeticsPage = new CosmeticsToolPage();
     private final EventsToolPage eventsPage = new EventsToolPage();
+    private final CosmeticsToolPage cosmeticsPage = new CosmeticsToolPage();
     private Type type = Type.CONFIGS;
     private float x;
     private float y;
@@ -116,7 +116,6 @@ public final class IntegratedToolPage {
     public void activate(Type next) {
         if (next == null || ServerRestrictions.isToolBlocked(next.featureId())) return;
         if (type != next) {
-            if (type == Type.COSMETICS) cosmeticsPage.deactivate();
             type = next;
             pageChangedAt = System.currentTimeMillis();
             listScroll = listScrollTarget = 0f;
@@ -137,19 +136,16 @@ public final class IntegratedToolPage {
             Macros.INSTANCE.setEnabledSilent(true);
         }
         if (type == Type.INVENTORIES) InventoryLayoutManager.getInstance().initialize();
-        if (type == Type.COSMETICS) cosmeticsPage.activate();
         if (type == Type.EVENTS) eventsPage.activate();
+        if (type == Type.COSMETICS) cosmeticsPage.activate();
     }
 
     public void close() {
-        cosmeticsPage.deactivate();
         focusedInput = null;
         macroBinding = false;
     }
 
-    /** Drops only off-screen Figura preview actors; the player's equipped avatar is untouched. */
     public static void invalidateCosmeticPreviewCache() {
-        CosmeticsToolPage.invalidatePreviewCache();
     }
 
     public Type type() { return type; }
@@ -185,12 +181,12 @@ public final class IntegratedToolPage {
             renderInventoryManager(context, x, y, width, height, scale, mouseX, mouseY, pageAlpha, offset);
             return;
         }
-        if (type == Type.COSMETICS) {
-            cosmeticsPage.render(context, x, y, width, height, scale, mouseX, mouseY, pageAlpha, this.searchQuery);
-            return;
-        }
         if (type == Type.EVENTS) {
             eventsPage.render(context, x, y, width, height, scale, mouseX, mouseY, pageAlpha);
+            return;
+        }
+        if (type == Type.COSMETICS) {
+            cosmeticsPage.render(context, x, y, width, height, scale, mouseX, mouseY, pageAlpha, this.searchQuery);
             return;
         }
 
@@ -243,7 +239,7 @@ public final class IntegratedToolPage {
         listMaxScroll = Math.max(0f, rows.size() * rowH - listH);
         listScrollTarget = Math.max(-listMaxScroll, Math.min(0f, listScrollTarget));
 
-        context.draw();
+        GlBridge.flushGui();
         StencilUtil.enableScissor(listX, listY, listW, listH);
         float rowY = rowsTop + listScroll;
         int index = 0;
@@ -289,7 +285,7 @@ public final class IntegratedToolPage {
             rowY += rowH;
             index++;
         }
-        context.draw();
+        GlBridge.flushGui();
         StencilUtil.disableScissor();
         if (rows.isEmpty()) {
             CustomFontRenderer.drawCenteredText(context, ClientLanguage.text("ui.inventory_manager.empty", "Сохрани текущее расположение предметов"),
@@ -403,14 +399,15 @@ public final class IntegratedToolPage {
         }
         if (stack == null || stack.isEmpty()) return;
         float itemScale = Math.max(0.45f, (size - 2f * s) / 16f);
-        context.getMatrices().push();
-        context.getMatrices().translate(x + s, y + s, 20f);
-        context.getMatrices().scale(itemScale, itemScale, 1f);
-        RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
-        context.drawItem(stack, 0, 0);
-        context.drawStackOverlay(MinecraftClient.getInstance().textRenderer, stack, 0, 0);
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-        context.getMatrices().pop();
+        if (alpha > 0.05f) {
+            context.getMatrices().pushMatrix();
+            context.getMatrices().translate(x + s, y + s);
+            context.getMatrices().scale(itemScale, itemScale);
+            context.drawItem(stack, 0, 0);
+            context.drawStackOverlay(MinecraftClient.getInstance().textRenderer, stack, 0, 0);
+            GlBridge.flushGui();
+            context.getMatrices().popMatrix();
+        }
         if (missing) {
             RenderUtil.drawRoundedRect(context, x + 0.7f * s, y + 0.7f * s, size - 1.4f * s,
                     size - 1.4f * s, 2.2f * s, RenderUtil.withAlpha(0xFFFF1F3D, 0.16f * alpha));
@@ -474,7 +471,7 @@ public final class IntegratedToolPage {
         listMaxScroll = Math.max(0f, rows.size() * rowH - contentH);
         listScrollTarget = Math.max(-listMaxScroll, Math.min(0f, listScrollTarget));
 
-        context.draw();
+        GlBridge.flushGui();
         StencilUtil.enableScissor(px + 4f * s, contentY, pw - 8f * s, contentH);
         float rowY = contentY + listScroll;
         PageState state = state();
@@ -519,7 +516,7 @@ public final class IntegratedToolPage {
             rowY += rowH;
             rowIndex++;
         }
-        context.draw();
+        GlBridge.flushGui();
         StencilUtil.disableScissor();
 
         if (rows.isEmpty()) {
@@ -550,7 +547,7 @@ public final class IntegratedToolPage {
             case FRIENDS -> ClientLanguage.text("ui.client_tools.friends.editor", "Друг");
             case GPS -> ClientLanguage.text("ui.client_tools.gps.editor", "Метка");
             case MACROS -> ClientLanguage.text("ui.macros.title", "Macros");
-            case INVENTORIES, COSMETICS, EVENTS -> type.title();
+            case INVENTORIES, EVENTS, COSMETICS -> type.title();
         };
         CustomFontRenderer.drawText(context, heading, cx, cy, 8.1f * s,
                 RenderUtil.withAlpha(MenuScreen.TEXT_WHITE, alpha), FontWeight.SEMIBOLD);
@@ -703,8 +700,8 @@ public final class IntegratedToolPage {
 
     public boolean mouseClicked(float mouseX, float mouseY, int button) {
         if (!hit(mouseX, mouseY, x, y, width, height)) return false;
-        if (type == Type.COSMETICS) return cosmeticsPage.mouseClicked(mouseX, mouseY, button);
         if (type == Type.EVENTS) return eventsPage.mouseClicked(mouseX, mouseY, button);
+        if (type == Type.COSMETICS) return cosmeticsPage.mouseClicked(mouseX, mouseY, button);
         if (type == Type.MACROS && macroBinding) {
             state().macroKey = BindKeyUtil.mouseButtonToCode(button);
             macroBinding = false;
@@ -798,8 +795,8 @@ public final class IntegratedToolPage {
     }
 
     public boolean mouseScrolled(float mouseX, float mouseY, double amount) {
-        if (type == Type.COSMETICS) return cosmeticsPage.mouseScrolled(mouseX, mouseY, amount);
         if (type == Type.EVENTS) return eventsPage.mouseScrolled(mouseX, mouseY, amount);
+        if (type == Type.COSMETICS) return cosmeticsPage.mouseScrolled(mouseX, mouseY, amount);
         if (!hit(mouseX, mouseY, listX, listY, listW, listH) || listMaxScroll <= 0f) return false;
         listScrollTarget += (float) amount * 20f * scale;
         listScrollTarget = Math.max(-listMaxScroll, Math.min(0f, listScrollTarget));
@@ -807,11 +804,11 @@ public final class IntegratedToolPage {
     }
 
     public boolean mouseDragged(float mouseX, float mouseY, int button, float deltaX, float deltaY) {
-        return type == Type.COSMETICS && cosmeticsPage.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+        return false;
     }
 
     public boolean mouseReleased(int button) {
-        return type == Type.COSMETICS && cosmeticsPage.mouseReleased(button);
+        return false;
     }
 
     public boolean keyPressed(int key) {
@@ -900,8 +897,7 @@ public final class IntegratedToolPage {
             case GPS -> count + " / " + trimScope(GpsSystem.getInstance().currentScopeLabel());
             case MACROS -> String.valueOf(count);
             case INVENTORIES -> ClientLanguage.text("ui.inventory_manager.saved_count", "%d сохранений").formatted(count);
-            case COSMETICS -> ClientLanguage.text("ui.cosmetics.items_count", "%d предметов").formatted(count);
-            case EVENTS -> String.valueOf(count);
+            case EVENTS, COSMETICS -> String.valueOf(count);
         };
     }
 
@@ -912,8 +908,8 @@ public final class IntegratedToolPage {
             case GPS -> ClientLanguage.text("ui.client_tools.gps.empty", "Меток пока нет");
             case MACROS -> ClientLanguage.text("ui.macros.empty", "Макросов пока нет");
             case INVENTORIES -> ClientLanguage.text("ui.inventory_manager.no_saves", "Сохранений пока нет");
-            case COSMETICS -> ClientLanguage.text("ui.cosmetics.not_found", "Косметика не найдена");
             case EVENTS -> ClientLanguage.text("ui.events.no_events", "Ивентов пока нет");
+            case COSMETICS -> ClientLanguage.text("ui.cosmetics.not_found", "Косметика не найдена");
         };
     }
 

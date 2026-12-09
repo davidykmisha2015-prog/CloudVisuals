@@ -1,7 +1,7 @@
 package fun.enoughvisuals.mixins.minecraft.entity;
 
-import fun.enoughvisuals.systems.modules.modules.visual.JumpEffect;
 import fun.enoughvisuals.systems.modules.modules.visual.JumpCircle;
+import fun.enoughvisuals.systems.modules.modules.visual.JumpEffect;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.LivingEntity;

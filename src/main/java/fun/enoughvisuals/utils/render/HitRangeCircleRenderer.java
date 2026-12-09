@@ -1,29 +1,25 @@
 package fun.enoughvisuals.utils.render;
 
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.modules.modules.visual.HitRange;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderPhase;
-import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.VertexFormat;
-import net.minecraft.client.render.VertexFormats;
+import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 public final class HitRangeCircleRenderer {
-    private static final RenderLayer.MultiPhase DEBUG_LINES = makeLayer(VertexFormat.DrawMode.DEBUG_LINES);
-    private static final RenderLayer.MultiPhase DEBUG_QUADS = makeLayer(VertexFormat.DrawMode.QUADS);
-    private static final RenderLayer.MultiPhase TRIANGLES = makeLayer(VertexFormat.DrawMode.TRIANGLES);
-
     private static final List<Angle> angles = new ArrayList<>();
 
     static {
@@ -33,9 +29,57 @@ public final class HitRangeCircleRenderer {
     private HitRangeCircleRenderer() {
     }
 
-    public static void drawCircle(MatrixStack matrices, VertexConsumerProvider vertexConsumers, PlayerEntityRenderState state) {
+    public static void renderInWorld(WorldRenderContext context) {
         HitRange config = HitRange.getInstance();
-        if (config == null || !config.isEnabled()) {
+        if (config == null || !config.isEnabled() || context == null || context.matrices() == null) {
+            return;
+        }
+        MinecraftClient mc = MinecraftClient.getInstance();
+        ClientPlayerEntity self = mc.player;
+        if (self == null || mc.world == null || mc.gameRenderer == null) {
+            return;
+        }
+        Camera camera = mc.gameRenderer.getCamera();
+        if (camera == null) {
+            return;
+        }
+        Vec3d cameraPos = camera.getCameraPos();
+        float tickProgress = mc.getRenderTickCounter().getTickProgress(true);
+        MatrixStack matrices = context.matrices();
+
+        for (PlayerEntity target : mc.world.getPlayers()) {
+            if (target == self && !config.showSelf.get()) continue;
+            if (target.deathTime > 0 || target.isInvisibleTo(self) || target.isSleeping()) continue;
+            if (config.nearestOnly.get() && target != self) {
+                if (config.getNearest() == null || config.getNearest().getId() != target.getId()) {
+                    continue;
+                }
+            }
+            Vec3d lerped = target.getLerpedPos(tickProgress);
+            if (!lerped.isInRange(self.getEntityPos(), config.maxDistance.get())) {
+                continue;
+            }
+            int color = resolveColor(config, self, target.getId(), target.getName().getString(), lerped);
+            float dy = (target.isSneaking() ? 0.125f : 0.0f) + config.height.get().floatValue();
+
+            matrices.push();
+            matrices.translate(lerped.x - cameraPos.x, lerped.y - cameraPos.y, lerped.z - cameraPos.z);
+            drawCircleGeometry(matrices, config.mode(), dy, color);
+            matrices.pop();
+        }
+    }
+
+    public static void drawCircle(MatrixStack matrices, OrderedRenderCommandQueue queue, PlayerEntityRenderState state) {
+        drawCircle(matrices, state);
+    }
+
+    public static void drawCircle(MatrixStack matrices, VertexConsumerProvider vertexConsumers, PlayerEntityRenderState state) {
+        drawCircle(matrices, state);
+    }
+
+    public static void drawCircle(MatrixStack matrices, PlayerEntityRenderState state) {
+        HitRange config = HitRange.getInstance();
+        if (config == null || !config.isEnabled() || matrices == null || state == null) {
             return;
         }
         ClientPlayerEntity player = MinecraftClient.getInstance().player;
@@ -44,74 +88,98 @@ public final class HitRangeCircleRenderer {
         }
 
         Vec3d entityPos = new Vec3d(state.x, state.y, state.z);
-
-        int color = config.color.get();
-        if (config.randomColors.get()) {
-            color = state.name.hashCode() | 0xFF000000;
-        } else if (
-                config.colorWhenInRange.get()
-                        && state.id != player.getId()
-                        && entityPos.isInRange(player.getPos(), config.radius.get())
-        ) {
-            color = config.inRangeColor.get();
-        }
-
+        String name = state.playerName != null ? state.playerName.getString() : Integer.toString(state.id);
+        int color = resolveColor(config, player, state.id, name, entityPos);
         float dy = (state.sneaking ? 0.125f : 0.0f) + config.height.get().floatValue();
 
-        HitRange.Mode mode = config.mode();
-        RenderLayer layer = switch (mode) {
-            case LINE -> DEBUG_LINES;
-            case THICK -> DEBUG_QUADS;
-            case FILLED -> TRIANGLES;
-        };
-
-        VertexConsumer vertices = vertexConsumers.getBuffer(layer);
-
         matrices.push();
-        switch (mode) {
-            case LINE -> drawCircleLines(matrices, vertices, dy, color);
-            case THICK -> drawCircleQuad(matrices, vertices, dy, color);
-            case FILLED -> drawCircleTriangles(matrices, vertices, dy, color);
-        }
+        drawCircleGeometry(matrices, config.mode(), dy, color);
         matrices.pop();
     }
 
-    private static void drawCircleLines(MatrixStack matrices, VertexConsumer vertices, float dy, int argb) {
+    private static int resolveColor(HitRange config, ClientPlayerEntity self, int entityId, String name, Vec3d entityPos) {
+        int color = config.color.get();
+        if (config.randomColors.get()) {
+            color = (name != null ? name.hashCode() : entityId) | 0xFF000000;
+        } else if (
+                config.colorWhenInRange.get()
+                        && entityId != self.getId()
+                        && entityPos.isInRange(self.getEntityPos(), config.radius.get())
+        ) {
+            color = config.inRangeColor.get();
+        }
+        return color;
+    }
+
+    private static void drawCircleGeometry(MatrixStack matrices, HitRange.Mode mode, float dy, int color) {
+        if (angles.isEmpty()) {
+            computeAngles();
+            if (angles.isEmpty()) return;
+        }
+
+        int batchMode = switch (mode) {
+            case LINE -> GlBridge.Batch.MODE_LINES;
+            case THICK -> GlBridge.Batch.MODE_QUADS;
+            case FILLED -> GlBridge.Batch.MODE_TRIANGLES;
+        };
+
+        GlBridge.Batch batch = GlBridge.Batch.posColor(batchMode);
+        switch (mode) {
+            case LINE -> drawCircleLines(matrices, batch, dy, color);
+            case THICK -> drawCircleQuad(matrices, batch, dy, color);
+            case FILLED -> drawCircleTriangles(matrices, batch, dy, color);
+        }
+
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GlStateManager._enableDepthTest();
+        GlStateManager._depthFunc(GL11.GL_LEQUAL);
+        GlStateManager._depthMask(false);
+        GlStateManager._disableCull();
+
+        batch.drawWorld();
+
+        GlStateManager._enableCull();
+        GlStateManager._depthMask(true);
+        GlStateManager._disableBlend();
+    }
+
+    private static void drawCircleLines(MatrixStack matrices, GlBridge.Batch vertices, float dy, int argb) {
         Matrix4f positionMatrix = matrices.peek().getPositionMatrix();
 
         int n = angles.size();
         for (int i = 0; i < n; i++) {
             Angle a = angles.get(i);
             Angle b = angles.get((i + 1) % n);
-            vertices.vertex(positionMatrix, a.dx, dy, a.dz).color(argb).normal(matrices.peek(), 0.0f, 0.0f, 0.0f);
-            vertices.vertex(positionMatrix, b.dx, dy, b.dz).color(argb).normal(matrices.peek(), 0.0f, 0.0f, 0.0f);
+            vertices.vertex(positionMatrix, a.dx, dy, a.dz, argb);
+            vertices.vertex(positionMatrix, b.dx, dy, b.dz, argb);
         }
     }
 
-    private static void drawCircleQuad(MatrixStack matrices, VertexConsumer vertices, float dy, int argb) {
+    private static void drawCircleQuad(MatrixStack matrices, GlBridge.Batch vertices, float dy, int argb) {
         Matrix4f positionMatrix = matrices.peek().getPositionMatrix();
 
         for (int i = 1; i < angles.size() + 1; i++) {
             Angle angle = angles.get(i % angles.size());
             Angle prevAngle = angles.get(i - 1);
 
-            vertices.vertex(positionMatrix, prevAngle.dx, dy, prevAngle.dz).color(argb).normal(matrices.peek(), 0.0f, 0.0f, 0.0f);
-            vertices.vertex(positionMatrix, prevAngle.farDx, dy, prevAngle.farDz).color(argb).normal(matrices.peek(), 0.0f, 0.0f, 0.0f);
-            vertices.vertex(positionMatrix, angle.farDx, dy, angle.farDz).color(argb).normal(matrices.peek(), 0.0f, 0.0f, 0.0f);
-            vertices.vertex(positionMatrix, angle.dx, dy, angle.dz).color(argb).normal(matrices.peek(), 0.0f, 0.0f, 0.0f);
+            vertices.vertex(positionMatrix, prevAngle.dx, dy, prevAngle.dz, argb);
+            vertices.vertex(positionMatrix, prevAngle.farDx, dy, prevAngle.farDz, argb);
+            vertices.vertex(positionMatrix, angle.farDx, dy, angle.farDz, argb);
+            vertices.vertex(positionMatrix, angle.dx, dy, angle.dz, argb);
         }
     }
 
-    private static void drawCircleTriangles(MatrixStack matrices, VertexConsumer vertices, float dy, int argb) {
+    private static void drawCircleTriangles(MatrixStack matrices, GlBridge.Batch vertices, float dy, int argb) {
         Matrix4f positionMatrix = matrices.peek().getPositionMatrix();
 
         int n = angles.size();
         for (int i = 0; i < n; i++) {
             Angle a = angles.get(i);
             Angle b = angles.get((i + 1) % n);
-            vertices.vertex(positionMatrix, 0.0f, dy, 0.0f).color(argb).normal(matrices.peek(), 0.0f, 0.0f, 0.0f);
-            vertices.vertex(positionMatrix, a.dx, dy, a.dz).color(argb).normal(matrices.peek(), 0.0f, 0.0f, 0.0f);
-            vertices.vertex(positionMatrix, b.dx, dy, b.dz).color(argb).normal(matrices.peek(), 0.0f, 0.0f, 0.0f);
+            vertices.vertex(positionMatrix, 0.0f, dy, 0.0f, argb);
+            vertices.vertex(positionMatrix, a.dx, dy, a.dz, argb);
+            vertices.vertex(positionMatrix, b.dx, dy, b.dz, argb);
         }
     }
 
@@ -148,29 +216,6 @@ public final class HitRangeCircleRenderer {
                 angles.add(new Angle(dx, dz));
             }
         }
-    }
-
-    private static RenderLayer.MultiPhase makeLayer(VertexFormat.DrawMode mode) {
-        String name = "enough_hitrange_" + mode.name().toLowerCase(Locale.ROOT);
-
-        return RenderLayer.of(
-                name,
-                VertexFormats.POSITION_COLOR,
-                mode,
-                1536,
-                false,
-                true,
-                RenderLayer.MultiPhaseParameters.builder()
-                        .program(RenderPhase.POSITION_COLOR_PROGRAM)
-                        .transparency(RenderPhase.TRANSLUCENT_TRANSPARENCY)
-                        .cull(RenderPhase.ENABLE_CULLING)
-                        .lightmap(RenderPhase.ENABLE_LIGHTMAP)
-                        .overlay(RenderPhase.ENABLE_OVERLAY_COLOR)
-                        .writeMaskState(RenderPhase.COLOR_MASK)
-                        .depthTest(RenderPhase.LEQUAL_DEPTH_TEST)
-                        .layering(RenderPhase.VIEW_OFFSET_Z_LAYERING)
-                        .build(false)
-        );
     }
 
     private record Angle(float dx, float dz, float farDx, float farDz) {

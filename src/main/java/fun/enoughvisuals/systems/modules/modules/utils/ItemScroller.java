@@ -28,8 +28,10 @@ public class ItemScroller extends Module {
         if (mc.currentScreen instanceof HandledScreen<?> handledScreen) {
 
             // Проверяем, зажата ли ЛКМ и Shift
-            boolean isLmbDown = GLFW.glfwGetMouseButton(mc.getWindow().getHandle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
-            boolean isShiftDown = Screen.hasShiftDown();
+            long handle = mc.getWindow().getHandle();
+            boolean isLmbDown = GLFW.glfwGetMouseButton(handle, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            boolean isShiftDown = GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
+                    || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
 
             if (isShiftDown && isLmbDown) {
                 // Получаем слот под мышкой через наш Accessor

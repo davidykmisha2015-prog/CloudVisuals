@@ -120,12 +120,14 @@ public class AutoAccept extends Module {
                 continue;
             }
 
-            if (clickEvent.getAction() != ClickEvent.Action.RUN_COMMAND
-                    && clickEvent.getAction() != ClickEvent.Action.SUGGEST_COMMAND) {
+            String command;
+            if (clickEvent instanceof ClickEvent.RunCommand runCmd) {
+                command = runCmd.command();
+            } else if (clickEvent instanceof ClickEvent.SuggestCommand suggestCmd) {
+                command = suggestCmd.command();
+            } else {
                 continue;
             }
-
-            String command = clickEvent.getValue();
             if (command == null || command.isBlank()) {
                 continue;
             }
@@ -156,7 +158,7 @@ public class AutoAccept extends Module {
         String lower = rawMessage.toLowerCase(Locale.ROOT);
         if (mc.getNetworkHandler() != null) {
             for (var entry : mc.getNetworkHandler().getPlayerList()) {
-                String playerName = entry.getProfile().getName();
+                String playerName = entry.getProfile().name();
                 if (playerName != null && lower.contains(playerName.toLowerCase(Locale.ROOT))) {
                     return playerName;
                 }

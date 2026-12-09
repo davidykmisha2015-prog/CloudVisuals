@@ -1,7 +1,9 @@
 package fun.enoughvisuals.systems.modules.modules.utils;
 
+import com.google.common.collect.ImmutableMultimap;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
+import com.mojang.authlib.properties.PropertyMap;
 import fun.enoughvisuals.systems.modules.Module;
 import fun.enoughvisuals.systems.modules.api.Category;
 import fun.enoughvisuals.systems.modules.api.Register;
@@ -94,9 +96,9 @@ public class CustomSphereSkin extends Module {
 
     private ProfileComponent createProfile(String value) {
         UUID id = UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8));
-        GameProfile profile = new GameProfile(id, profileName(id));
-        profile.getProperties().put("textures", new Property("textures", value));
-        return new ProfileComponent(profile);
+        PropertyMap props = new PropertyMap(ImmutableMultimap.of("textures", new Property("textures", value)));
+        GameProfile profile = new GameProfile(id, profileName(id), props);
+        return ProfileComponent.ofStatic(profile);
     }
 
     private String profileName(UUID id) {

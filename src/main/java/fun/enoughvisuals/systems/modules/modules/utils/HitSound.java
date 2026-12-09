@@ -38,7 +38,7 @@ public class HitSound extends Module {
         String soundName = "hit." + INSTANCE.sound.get().toLowerCase();
         SoundEvent event = SoundEvent.of(Identifier.of("enough", soundName));
 
-        mc.world.playSound(
+        mc.world.playSoundClient(
                 mc.player.getX(), mc.player.getY(), mc.player.getZ(),
                 event,
                 SoundCategory.PLAYERS,

@@ -1,6 +1,6 @@
 package fun.enoughvisuals.systems.modules.modules.visual;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.mixins.accessors.PersistentProjectileEntityAccessor;
 import fun.enoughvisuals.mixins.accessors.GameRendererAccessor;
 import fun.enoughvisuals.systems.modules.Module;
@@ -8,14 +8,14 @@ import fun.enoughvisuals.systems.modules.api.Category;
 import fun.enoughvisuals.systems.modules.api.Register;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.render.ScreenScaleUtil;
 import fun.enoughvisuals.utils.render.blur.GlassUtil;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
-import net.minecraft.client.gl.ShaderProgramKeys;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.*;
+import net.minecraft.client.render.Camera;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.projectile.PersistentProjectileEntity;
@@ -32,6 +32,7 @@ import net.minecraft.world.RaycastContext;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector4f;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -67,7 +68,7 @@ public class Prediction extends Module {
     @Override
     public void onEnable() {
         if (!registered) {
-            WorldRenderEvents.LAST.register(this::onRender3D);
+            WorldRenderEvents.END_MAIN.register(this::onRender3D);
             registered = true;
         }
     }
@@ -99,8 +100,8 @@ public class Prediction extends Module {
         activeProjectileIds.clear();
         long now = System.currentTimeMillis();
 
-        float tickDelta = context.tickCounter().getTickDelta(true);
-        Camera camera = context.camera();
+        float tickDelta = mc.getRenderTickCounter().getTickProgress(true);
+        Camera camera = mc.gameRenderer.getCamera();
         if (camera == null) return;
         Vec3d camPos = stableCameraPos(tickDelta);
 
@@ -115,10 +116,10 @@ public class Prediction extends Module {
             }
             activeProjectileIds.add(projectileId);
             projectileSpawnTimesMs.putIfAbsent(projectileId, now);
-            if (camPos.squaredDistanceTo(proj.getPos()) > 96.0 * 96.0) continue;
+            if (camPos.squaredDistanceTo(proj.getEntityPos()) > 96.0 * 96.0) continue;
             ItemStack stack = getProjectileStack(proj);
             if (!stack.isEmpty()) {
-                PredictionResult prediction = calculatePath(proj.getPos(), proj.getVelocity(), stack.copy(), true, FLYING_MAX_TICKS, projectileId);
+                PredictionResult prediction = calculatePath(proj.getEntityPos(), proj.getVelocity(), stack.copy(), true, FLYING_MAX_TICKS, projectileId);
                 tickPredictions.add(prediction);
             }
         }
@@ -143,12 +144,11 @@ public class Prediction extends Module {
 
         if (allToRender.isEmpty()) return;
 
-        MatrixStack matrices = context.matrixStack();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableCull();
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
-        RenderSystem.depthMask(false);
+        MatrixStack matrices = context.matrices();
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+        GlStateManager._disableCull();
+        GlStateManager._depthMask(false);
 
         Matrix4f matrix = matrices.peek().getPositionMatrix();
         drawHeldPredictionLine(matrices, matrix, camPos);
@@ -159,17 +159,17 @@ public class Prediction extends Module {
             if (normal == null || normal.lengthSquared() < 1.0E-6) {
                 normal = new Vec3d(0.0, 1.0, 0.0);
             }
-            drawLandingCircle(context.matrixStack(), camPos, framePrediction.hitPos, normal.normalize());
+            drawLandingCircle(context.matrices(), camPos, framePrediction.hitPos, normal.normalize());
         }
 
-        RenderSystem.depthMask(true);
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
+        GlStateManager._depthMask(true);
+        GlStateManager._enableCull();
+        GlStateManager._disableBlend();
+        GlBridge.resetVanillaGlState();
     }
 
     private void drawFlyingPredictions(MatrixStack matrices, Matrix4f matrix, Vec3d camPos, List<PredictionResult> allToRender) {
-        Tessellator tessellator = Tessellator.getInstance();
-        BufferBuilder buffer = tessellator.begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+        GlBridge.Batch buffer = GlBridge.Batch.posColor(GL11.GL_TRIANGLES);
         boolean wroteAny = false;
 
         for (PredictionResult res : allToRender) {
@@ -182,25 +182,24 @@ public class Prediction extends Module {
 
             wroteAny |= drawPredictionTube(buffer, matrix, camPos, res, r, g, b, a);
         }
-        var builtBuffer = buffer.endNullable();
-        if (wroteAny && builtBuffer != null) {
-            BufferRenderer.drawWithGlobalProgram(builtBuffer);
+        if (wroteAny) {
+            buffer.drawWorld();
         }
     }
 
     private void drawHeldPredictionLine(MatrixStack matrices, Matrix4f matrix, Vec3d camPos) {
         if (framePrediction == null || framePrediction.path.size() < 2) return;
 
-        RenderSystem.lineWidth(HELD_LINE_WIDTH);
-        BufferBuilder buffer = Tessellator.getInstance().begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
+        GL11.glLineWidth(HELD_LINE_WIDTH);
+        GlBridge.Batch buffer = GlBridge.Batch.posColor(GL11.GL_LINES);
         for (int i = 0; i < framePrediction.path.size() - 1; i++) {
             Vec3d p1 = framePrediction.path.get(i);
             Vec3d p2 = framePrediction.path.get(i + 1);
             buffer.vertex(matrix, (float) (p1.x - camPos.x), (float) (p1.y - camPos.y), (float) (p1.z - camPos.z)).color(1.0f, 1.0f, 1.0f, 0.48f);
             buffer.vertex(matrix, (float) (p2.x - camPos.x), (float) (p2.y - camPos.y), (float) (p2.z - camPos.z)).color(1.0f, 1.0f, 1.0f, 0.48f);
         }
-        BufferRenderer.drawWithGlobalProgram(buffer.end());
-        RenderSystem.lineWidth(1.0f);
+        buffer.drawWorld();
+        GL11.glLineWidth(1.0f);
     }
 
     public static void renderOverlay2D(DrawContext ctx, float tickDelta) {
@@ -316,24 +315,24 @@ public class Prediction extends Module {
         float startX = -(totalWidth / 2f);
         float startY = -(height / 2f);
 
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(x, y, 0);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(x, y);
 
         float iconY = startY + (height - iconSize) / 2f - 0.5f;
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(startX, iconY, 0);
-        ctx.getMatrices().scale(iconSize / 16f, iconSize / 16f, 1f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(startX, iconY);
+        ctx.getMatrices().scale(iconSize / 16f, iconSize / 16f);
         ctx.drawItem(stack, 0, 0);
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
 
         float textY = startY + (height - nameSize) / 2f - 0.5f;
         float textX = startX + iconSize + gap;
         CustomFontRenderer.drawText(ctx, name, textX, textY, nameSize, 0xFFFFFFFF, FontWeight.SEMIBOLD);
 
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 
-    private boolean drawPredictionTube(BufferBuilder buffer, Matrix4f matrix, Vec3d camPos,
+    private boolean drawPredictionTube(GlBridge.Batch buffer, Matrix4f matrix, Vec3d camPos,
                                        PredictionResult result, float r, float g, float b, float a) {
         if (result.path.size() < 2) return false;
         float radius = result.isFlying ? PREDICT_TUBE_RADIUS * 0.82f : PREDICT_TUBE_RADIUS;
@@ -426,7 +425,7 @@ public class Prediction extends Module {
         return t * t * (3f - 2f * t);
     }
 
-    private void tubeVertex(BufferBuilder buffer, Matrix4f matrix, Vec3d camPos, Vec3d pos,
+    private void tubeVertex(GlBridge.Batch buffer, Matrix4f matrix, Vec3d camPos, Vec3d pos,
                             float r, float g, float b, float a) {
         buffer.vertex(matrix,
                 (float) (pos.x - camPos.x),
@@ -484,8 +483,8 @@ public class Prediction extends Module {
         float velocity = getThrowVelocity(stack);
         if (velocity <= 0f) return null;
 
-        float yaw = MathHelper.lerpAngleDegrees(tickDelta, mc.player.prevYaw, mc.player.getYaw());
-        float pitch = MathHelper.lerp(tickDelta, mc.player.prevPitch, mc.player.getPitch());
+        float yaw = MathHelper.lerpAngleDegrees(tickDelta, mc.player.lastYaw, mc.player.getYaw());
+        float pitch = MathHelper.lerp(tickDelta, mc.player.lastPitch, mc.player.getPitch());
         Vec3d direction = getShootDirection(pitch, yaw, 0.0f);
         Vec3d startPos = cameraPos.add(direction.multiply(0.16));
         Vec3d shotVelocity = direction.multiply(velocity);
@@ -494,8 +493,7 @@ public class Prediction extends Module {
     }
 
     private void drawLandingCircle(MatrixStack matrices, Vec3d camPos, Vec3d hitPos, Vec3d normal) {
-        Tessellator tessellator = Tessellator.getInstance();
-        BufferBuilder circle = tessellator.begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+        GlBridge.Batch circle = GlBridge.Batch.posColor(GL11.GL_TRIANGLES);
         int segments = 28;
         float radius = 0.18f;
         Vec3d n = normal.lengthSquared() < 1.0E-6 ? new Vec3d(0.0, 1.0, 0.0) : normal.normalize();
@@ -520,7 +518,7 @@ public class Prediction extends Module {
             circle.vertex(matrices.peek().getPositionMatrix(), (float) p2.x, (float) p2.y, (float) p2.z).color(1.0f, 0.1f, 0.1f, 0.52f);
         }
 
-        BufferRenderer.drawWithGlobalProgram(circle.end());
+        circle.drawWorld();
     }
 
     private void updateImpactLabels() {
@@ -620,7 +618,7 @@ public class Prediction extends Module {
             return mc.player.getCameraPosVec(tickDelta);
         }
         Camera camera = mc.gameRenderer == null ? null : mc.gameRenderer.getCamera();
-        return camera == null ? Vec3d.ZERO : camera.getPos();
+        return camera == null ? Vec3d.ZERO : camera.getCameraPos();
     }
 
     private static float snapHalf(float value) {

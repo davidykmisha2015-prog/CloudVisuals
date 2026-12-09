@@ -7,7 +7,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.annotations.SerializedName;
-import fun.enoughvisuals.systems.cosmetic.CosmeticCatalog;
 import fun.enoughvisuals.systems.hud.DragAndDrop;
 import fun.enoughvisuals.systems.hud.HudElement;
 import fun.enoughvisuals.systems.hud.HudViewport;
@@ -276,13 +275,7 @@ public final class ConfigSystem {
         if (client == null) return;
 
         if (pendingCosmetics != null && client.player != null) {
-            Map<String, String> cosmetics = pendingCosmetics;
             pendingCosmetics = null;
-            try {
-                CosmeticCatalog.applyEquippedIds(cosmetics);
-            } catch (Exception e) {
-                LOGGER.warn("Failed to apply config cosmetics", e);
-            }
         }
 
         long now = System.currentTimeMillis();
@@ -384,13 +377,6 @@ public final class ConfigSystem {
 
     private Map<String, String> captureCosmetics() {
         if (pendingCosmetics != null) return new LinkedHashMap<>(pendingCosmetics);
-        if (CosmeticCatalog.isInitialized()) {
-            try {
-                knownCosmetics = CosmeticCatalog.equippedIds();
-            } catch (Exception e) {
-                LOGGER.debug("Could not read equipped cosmetics", e);
-            }
-        }
         return knownCosmetics == null ? null : new LinkedHashMap<>(knownCosmetics);
     }
 

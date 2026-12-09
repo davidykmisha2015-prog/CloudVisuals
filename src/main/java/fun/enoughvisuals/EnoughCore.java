@@ -2,15 +2,15 @@ package fun.enoughvisuals;
 
 import fun.enoughvisuals.systems.config.ConfigSystem;
 import fun.enoughvisuals.systems.cosmetic.CosmeticCatalog;
+import fun.enoughvisuals.systems.cosmetic.CosmeticSyncClient;
+import fun.enoughvisuals.systems.cosmetic.CosmeticWorldRenderer;
 import fun.enoughvisuals.systems.hud.DragAndDrop;
 import fun.enoughvisuals.systems.modules.api.ModuleManager;
 import fun.enoughvisuals.systems.modules.modules.client.*;
 import fun.enoughvisuals.systems.modules.modules.utils.*;
 import fun.enoughvisuals.systems.modules.modules.visual.*;
-import fun.enoughvisuals.systems.network.RemoteConfig;
 import fun.enoughvisuals.systems.network.DiscordPresenceService;
 import fun.enoughvisuals.systems.events.EventFeedService;
-import fun.enoughvisuals.ui.gate.GateScreen;
 import fun.enoughvisuals.ui.mainmenu.WindowTitleAnimator;
 import fun.enoughvisuals.ui.hud.BindsHud;
 import fun.enoughvisuals.ui.hud.CooldownsHud;
@@ -23,7 +23,6 @@ import fun.enoughvisuals.ui.hud.ArmorHud;
 import fun.enoughvisuals.ui.hud.InventoryHud;
 import fun.enoughvisuals.ui.hud.HotbarHud;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
-import fun.enoughvisuals.utils.render.ShaderEspRenderer;
 import fun.enoughvisuals.utils.sound.CombatSoundService;
 import fun.enoughvisuals.utils.system.FuntimeEventSystem;
 import fun.enoughvisuals.utils.system.NowPlayingService;
@@ -34,17 +33,9 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientWorldEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import fun.enoughvisuals.systems.emotions.EmotionWheelManager;
-import fun.enoughvisuals.systems.graffiti.GraffitiManager;
-import fun.enoughvisuals.ui.screen.EmotionWheelScreen;
-import fun.enoughvisuals.ui.screen.GraffitiWheelScreen;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
-import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
-import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.texture.NativeImage;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.resource.ResourceType;
 import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWImage;
@@ -66,42 +57,18 @@ public final class EnoughCore {
     public static void initializeClient() {
 
         initCustomFontRendererCompat();
-        ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(
-                new SimpleSynchronousResourceReloadListener() {
-                    @Override
-                    public Identifier getFabricId() {
-                        return Identifier.of("enough", "pulse_emotions");
-                    }
-
-                    @Override
-                    public void reload(ResourceManager manager) {
-                        EmotionWheelManager.getInstance().reloadResources();
-                        MinecraftClient client = MinecraftClient.getInstance();
-                        if (client != null) client.execute(IntegratedToolPage::invalidateCosmeticPreviewCache);
-                    }
-                });
-        ClientWorldEvents.AFTER_CLIENT_WORLD_CHANGE.register((client, world) -> {
-            IntegratedToolPage.invalidateCosmeticPreviewCache();
-            GraffitiManager.getInstance().clearWorld();
-        });
         applyFirstLaunchDisplayDefaults();
-        RemoteConfig.getInstance().start();
         // initializeClient itself is invoked from CLIENT_STARTED. Registering
         // another CLIENT_STARTED callback here is too late: that callback will
         // never see the event which is already being dispatched.
-        DiscordPresenceService.getInstance().start();
         ClientTickEvents.END_CLIENT_TICK.register(EventFeedService.getInstance()::onClientTick);
         ClientTickEvents.END_CLIENT_TICK.register(TitleBarHelper::applyOnce);
-        ClientTickEvents.END_CLIENT_TICK.register(RemoteConfig.getInstance()::onClientTick);
         ModuleManager manager = ModuleManager.getInstance();
         manager.register(
                 new AspectRatio(),
                 new Cooldowns(),
                 new Crosshair(),
                 new Animations(),
-                new WorldTweaks(),
-                new SkyBox(),
-                new BlockOverlay(),
                 new CustomHitbox(),
                 new GuiSize(),
                 new CustomTheme(),
@@ -109,17 +76,11 @@ public final class EnoughCore {
                 new Configs(),
                 new GPS(),
                 new Globals(),
+                new CosmeticSync(),
+                new DiscordRPC(),
                 new HUD(),
                 new HitParticles(),
-                new JumpCircle(),
-                new ChinaHat(),
                 new KillEffect(),
-                new Particles(),
-                new AtmoDawnFog(),
-                new AttackEffect(),
-                new ColorPlus(),
-                new MotionBlur(),
-                new WorldCubes(),
                 new MouseParticles(),
                 new Fullbright(),
                 new ItemPhysics(),
@@ -128,15 +89,15 @@ public final class EnoughCore {
                 new SwingAnimation(),
                 new ViewModel(),
                 new ShaderHands(),
-                new ShaderPlayer(),
+                new Blur(),
+                new JumpCircle(),
+                new ChinaHat(),
                 new JumpCube(),
                 new Svetoch(),
                 new FreeLook(),
-                new Emotions(),
-                new Graffiti(),
-                new WebPanels(),
                 new FriendMarker(),
                 new TargetESP(),
+                new WorldTweaks(),
                 new Optimization(),
                 new FakePlayer(),
                 new ClickFriend(),
@@ -180,33 +141,22 @@ public final class EnoughCore {
 
         manager.init();
 
-        WorldRenderEvents.BEFORE_ENTITIES.register(ShaderEspRenderer::beginWorldFrame);
-        WorldRenderEvents.LAST.register(ShaderEspRenderer::renderInWorld);
-        WorldRenderEvents.LAST.register(AtmoDawnFog::renderInWorld);
-        WorldRenderEvents.LAST.register(BlockOverlay::renderInWorld);
-        WorldRenderEvents.LAST.register(TargetESP::renderInWorld);
-        WorldRenderEvents.LAST.register(KillEffect::renderInWorld);
-        WorldRenderEvents.LAST.register(FriendMarker::renderInWorld);
-        WorldRenderEvents.LAST.register(CustomHitbox::renderInWorld);
-        WorldRenderEvents.LAST.register(Particles::renderInWorld);
-        WorldRenderEvents.LAST.register(WorldCubes::renderInWorld);
-        WorldRenderEvents.LAST.register(JumpCircle::renderInWorld);
-        WorldRenderEvents.LAST.register(JumpEffect::renderInWorld);
-        WorldRenderEvents.LAST.register(JumpCube::renderInWorld);
-        WorldRenderEvents.LAST.register(Svetoch::renderInWorld);
-        WorldRenderEvents.LAST.register(Trails::renderInWorld);
-        WorldRenderEvents.LAST.register(AttackEffect::renderInWorld);
-        WorldRenderEvents.LAST.register(GraffitiManager.getInstance()::renderWorld);
-        WorldRenderEvents.LAST.register(WebPanels::renderInWorld);
+        WorldRenderEvents.END_MAIN.register(TargetESP::renderInWorld);
+        WorldRenderEvents.END_MAIN.register(KillEffect::renderInWorld);
+        WorldRenderEvents.END_MAIN.register(FriendMarker::renderInWorld);
+        WorldRenderEvents.END_MAIN.register(CustomHitbox::renderInWorld);
+        WorldRenderEvents.END_MAIN.register(JumpEffect::renderInWorld);
+        WorldRenderEvents.END_MAIN.register(JumpCircle::renderInWorld);
+        WorldRenderEvents.END_MAIN.register(ChinaHat::renderInWorld);
+        WorldRenderEvents.END_MAIN.register(CosmeticWorldRenderer::renderInWorld);
+        CosmeticCatalog.initialize();
+        WorldRenderEvents.END_MAIN.register(JumpCube::renderInWorld);
+        WorldRenderEvents.END_MAIN.register(Svetoch::renderInWorld);
+        WorldRenderEvents.END_MAIN.register(Trails::renderInWorld);
+        WorldRenderEvents.END_MAIN.register(fun.enoughvisuals.utils.render.HitRangeCircleRenderer::renderInWorld);
 
         HudRenderCallback.EVENT.register((drawContext, tickCounter) -> {
-            ModuleManager.getInstance().onRender(tickCounter.getTickDelta(true));
-            if (!(MinecraftClient.getInstance().currentScreen instanceof EmotionWheelScreen)) {
-                EmotionWheelManager.getInstance().render(drawContext);
-            }
-            if (!(MinecraftClient.getInstance().currentScreen instanceof GraffitiWheelScreen)) {
-                GraffitiManager.getInstance().renderWheel(drawContext);
-            }
+            ModuleManager.getInstance().onRender(tickCounter.getTickProgress(true));
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -221,13 +171,11 @@ public final class EnoughCore {
             }
         });
 
-        ClientTickEvents.END_CLIENT_TICK.register(EnoughCore::tickGate);
         ClientTickEvents.END_CLIENT_TICK.register(WindowTitleAnimator::tick);
 
         ClientTickEvents.END_CLIENT_TICK.register(CombatSoundService::onClientTick);
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> ModuleManager.getInstance().onTick());
-        ClientTickEvents.END_CLIENT_TICK.register(client -> CosmeticCatalog.restoreWhenReady());
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> ConfigSystem.getInstance().onClientTick(client));
 
@@ -293,8 +241,13 @@ public final class EnoughCore {
             dad.addElement("watermark", 0f, 0f);
         }
 
+        if (DiscordRPC.getInstance() != null) {
+            DiscordRPC.getInstance().refreshGameState();
+        }
+        DiscordPresenceService.getInstance().start();
+
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
-            IntegratedToolPage.invalidateCosmeticPreviewCache();
+            CosmeticSyncClient.stop();
             DiscordPresenceService.getInstance().stop();
             ConfigSystem.getInstance().autosaveOnExit();
         });
@@ -391,35 +344,6 @@ public final class EnoughCore {
             if (byteBuffer != null) MemoryUtil.memFree(byteBuffer);
 
             if (imageBuffer != null) imageBuffer.free();
-        }
-    }
-
-    private static void tickGate(MinecraftClient client) {
-
-        if (client == null) {
-
-            return;
-        }
-
-        boolean gated = RemoteConfig.getInstance().isGated();
-
-        if (client.currentScreen instanceof GateScreen) {
-
-            if (!gated) {
-
-                client.setScreen(new net.minecraft.client.gui.screen.TitleScreen());
-            }
-
-            return;
-        }
-
-        // Gate only while in menus so we never interrupt an active world session,
-
-        // but the player can never proceed past the menu to join while gated.
-
-        if (gated && client.world == null && client.currentScreen != null) {
-
-            client.setScreen(new GateScreen());
         }
     }
 

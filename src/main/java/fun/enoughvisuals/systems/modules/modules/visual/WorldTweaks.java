@@ -8,10 +8,7 @@ import fun.enoughvisuals.systems.modules.settings.ColorSetting;
 import fun.enoughvisuals.systems.modules.settings.ModeSetting;
 import fun.enoughvisuals.systems.modules.settings.SliderSetting;
 import net.minecraft.block.enums.CameraSubmersionType;
-import net.minecraft.client.render.BackgroundRenderer;
 import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.Fog;
-import net.minecraft.client.render.FogShape;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.effect.StatusEffects;
 import org.joml.Vector4f;
@@ -26,8 +23,8 @@ public class WorldTweaks extends Module {
 
     public static WorldTweaks INSTANCE;
 
-    public final BooleanSetting customTime = add(new BooleanSetting("Время", "custom_time", "Фиксирует клиентское время", true));
-    public final SliderSetting time = (SliderSetting) add(new SliderSetting("Час", "time", "Время суток", 22, 0, 24, 0.5, "ч"))
+    public final BooleanSetting customTime = add(new BooleanSetting("Время", "custom_time", "Фиксирует клиентское время", false));
+    public final SliderSetting time = (SliderSetting) add(new SliderSetting("Час", "time", "Время суток", 12, 0, 24, 0.5, "ч"))
             .visibleWhen(customTime::get);
 
     public final BooleanSetting customWeather = add(new BooleanSetting("Погода", "custom_weather", "Меняет клиентскую погоду", false));
@@ -86,32 +83,17 @@ public class WorldTweaks extends Module {
     }
 
     public long timeOfDay() {
-        return Math.floorMod(Math.round(time.get() * 1000.0), 24000L);
+        return Math.floorMod(Math.round((time.get() - 6.0) * 1000.0), 24000L);
     }
 
     public boolean overridesTime() {
         return customTime.get();
     }
 
-    public Fog applyFog(Fog vanilla) {
-        if (!customFog.get() || vanilla == null) return vanilla;
-
-        Vector4f color = fogColorVector();
-
-        float end = Math.max(1.0f, fogDistance.get().floatValue());
-        float start = end * (1.0f - fogDensity.get().floatValue());
-
-        return new Fog(start, end, FogShape.CYLINDER, color.x, color.y, color.z, color.w);
-    }
-
-    public boolean shouldApplyFog(Camera camera, BackgroundRenderer.FogType fogType) {
+    public boolean shouldApplyFog(Camera camera) {
         if (!customFog.get() || camera == null) return false;
 
         if (camera.getSubmersionType() != CameraSubmersionType.NONE) {
-            return false;
-        }
-
-        if (fogType == BackgroundRenderer.FogType.FOG_SKY && !affectSky.get()) {
             return false;
         }
 
@@ -125,6 +107,19 @@ public class WorldTweaks extends Module {
         return true;
     }
 
+    public float fogEnd() {
+        return Math.max(1.0f, fogDistance.get().floatValue());
+    }
+
+    public float fogStart() {
+        float end = fogEnd();
+        return end * (1.0f - fogDensity.get().floatValue());
+    }
+
+    public boolean affectsSkyFog() {
+        return affectSky.get();
+    }
+
     public Vector4f fogColorVector() {
         int color = fogColor.get();
         return new Vector4f(
@@ -133,6 +128,10 @@ public class WorldTweaks extends Module {
                 (color & 0xFF) / 255f,
                 1f
         );
+    }
+
+    public int skyColorArgb() {
+        return 0xFF000000 | (skyColor.get() & 0x00FFFFFF);
     }
 
     public Vector4f skyColorVector() {

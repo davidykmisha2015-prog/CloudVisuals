@@ -1,6 +1,6 @@
 package fun.enoughvisuals.systems.modules.modules.visual;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.mixins.accessors.GameRendererAccessor;
 import fun.enoughvisuals.systems.modules.Module;
 import fun.enoughvisuals.systems.modules.api.Category;
@@ -11,16 +11,11 @@ import fun.enoughvisuals.systems.modules.settings.ModeSetting;
 import fun.enoughvisuals.systems.modules.settings.SelectSetting;
 import fun.enoughvisuals.systems.modules.settings.Setting;
 import fun.enoughvisuals.systems.modules.settings.SliderSetting;
+import fun.enoughvisuals.utils.render.GlBridge;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import net.minecraft.client.gl.ShaderProgramKeys;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.BufferBuilder;
-import net.minecraft.client.render.BufferRenderer;
 import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.client.render.Tessellator;
-import net.minecraft.client.render.VertexFormat;
-import net.minecraft.client.render.VertexFormats;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
@@ -29,8 +24,10 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector4f;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -346,8 +343,9 @@ public class HitParticles extends Module {
         updateParticles(now);
 
         Camera camera = mc.gameRenderer.getCamera();
-        Vec3d eye = camera.getPos();
-        float tickDelta = tickCounter.getTickDelta(true);
+        Vec3d eye = camera.getCameraPos();
+        float tickDelta = tickCounter.getTickProgress(true);
+        GlBridge.flushGui();
         for (HitParticle particle : particles) {
             if (!isPointVisible(eye, particle.pos)) continue;
 
@@ -359,7 +357,7 @@ public class HitParticles extends Module {
             if (fade <= 0.01f) continue;
 
             float progress = 1f - lifeRatio;
-            float distance = (float) camera.getPos().distanceTo(particle.pos);
+            float distance = (float) camera.getCameraPos().distanceTo(particle.pos);
             float distanceScale = MathHelper.clamp(1.38f - distance * 0.065f, 0.66f, 1.28f);
             float appear = easeOutCubic(particle.appearFactor());
             float size = particle.baseSize * distanceScale * (0.96f + progress * 0.55f) * (0.34f + appear * 0.66f);
@@ -387,27 +385,25 @@ public class HitParticles extends Module {
         float g = ((rgbColor >> 8) & 0xFF) / 255f;
         float b = (rgbColor & 0xFF) / 255f;
 
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_TEX_COLOR);
-        RenderSystem.setShaderTexture(0, texture);
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
 
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(centerX, centerY, 0f);
-        ctx.getMatrices().multiply(new Quaternionf().rotateZ((float) Math.toRadians(rotationDeg)));
-        ctx.getMatrices().translate(-centerX, -centerY, 0f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(centerX, centerY);
+        ctx.getMatrices().rotate((float) Math.toRadians(rotationDeg));
+        ctx.getMatrices().translate(-centerX, -centerY);
 
-        BufferBuilder buffer = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
-        var matrix = ctx.getMatrices().peek().getPositionMatrix();
-
+        Matrix4f matrix = GlBridge.matrix3x2To4f(ctx.getMatrices());
+        GlBridge.Batch buffer = GlBridge.Batch.posTexColor(GlBridge.MODE_QUADS);
         buffer.vertex(matrix, x, y, 0f).texture(0f, 0f).color(r, g, b, alpha);
         buffer.vertex(matrix, x, y + size, 0f).texture(0f, 1f).color(r, g, b, alpha);
         buffer.vertex(matrix, x + size, y + size, 0f).texture(1f, 1f).color(r, g, b, alpha);
         buffer.vertex(matrix, x + size, y, 0f).texture(1f, 0f).color(r, g, b, alpha);
-        BufferRenderer.drawWithGlobalProgram(buffer.end());
+        buffer.drawGui(texture);
 
-        ctx.getMatrices().pop();
-        RenderSystem.disableBlend();
+        ctx.getMatrices().popMatrix();
+        GlStateManager._disableBlend();
+        GlBridge.resetVanillaGlState();
     }
 
     private void updateParticles(long now) {
@@ -486,7 +482,7 @@ public class HitParticles extends Module {
     }
 
     private Vec3d projectToScreen(double x, double y, double z, Camera camera, float tickDelta) {
-        Vec3d camPos = camera.getPos();
+        Vec3d camPos = camera.getCameraPos();
         Vector4f pos = new Vector4f((float) (x - camPos.x), (float) (y - camPos.y), (float) (z - camPos.z), 1.0f);
 
         Quaternionf rotation = new Quaternionf(camera.getRotation()).conjugate();

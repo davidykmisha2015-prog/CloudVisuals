@@ -16,13 +16,14 @@ import fun.enoughvisuals.utils.render.ScreenScaleUtil;
 import fun.enoughvisuals.utils.render.blur.GlassUtil;
 import fun.enoughvisuals.utils.render.images.Draw;
 import fun.enoughvisuals.utils.system.ClientLanguage;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.input.CharInput;
+import net.minecraft.client.input.KeyInput;
 import net.minecraft.client.util.DefaultSkinHelper;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
-import net.minecraft.util.math.RotationAxis;
 import org.lwjgl.glfw.GLFW;
 
 import java.time.Instant;
@@ -123,8 +124,8 @@ public final class AccountSwitcherScreen extends Screen {
     }
 
     @Override
-    public void resize(MinecraftClient client, int width, int height) {
-        super.resize(client, width, height);
+    public void resize(int width, int height) {
+        super.resize(width, height);
         updateVirtualScreen();
         layout();
     }
@@ -157,16 +158,16 @@ public final class AccountSwitcherScreen extends Screen {
 
         float open = openAnimation.value();
         float alpha = Easing.clamp(open);
-        context.getMatrices().push();
-        context.getMatrices().scale(screenScale, screenScale, 1f);
-        context.getMatrices().push();
+        context.getMatrices().pushMatrix();
+        context.getMatrices().scale(screenScale, screenScale);
+        context.getMatrices().pushMatrix();
         float contentScale = 0.985f + open * 0.015f;
-        context.getMatrices().translate(virtualWidth * 0.5f, virtualHeight * 0.5f, 0f);
-        context.getMatrices().scale(contentScale, contentScale, 1f);
-        context.getMatrices().translate(-virtualWidth * 0.5f, -virtualHeight * 0.5f, 0f);
+        context.getMatrices().translate(virtualWidth * 0.5f, virtualHeight * 0.5f);
+        context.getMatrices().scale(contentScale, contentScale);
+        context.getMatrices().translate(-virtualWidth * 0.5f, -virtualHeight * 0.5f);
         renderPanel(context, alpha, open);
-        context.getMatrices().pop();
-        context.getMatrices().pop();
+        context.getMatrices().popMatrix();
+        context.getMatrices().popMatrix();
         rowAnimations.removeIf(RowAnim::isGone);
     }
 
@@ -270,15 +271,15 @@ public final class AccountSwitcherScreen extends Screen {
         for (RowAnim row : rowAnimations) {
             if (!isTransferring(row)) continue;
             float wave = (float) Math.sin(Math.PI * row.transferProgress());
-            context.getMatrices().push();
+            context.getMatrices().pushMatrix();
             float y = visibleY(row);
             context.getMatrices().translate(row.displayX + cardW * 0.5f,
-                    y + cardH * 0.5f, 20f);
-            context.getMatrices().scale(1f + wave * 0.035f, 1f + wave * 0.035f, 1f);
+                    y + cardH * 0.5f);
+            context.getMatrices().scale(1f + wave * 0.035f, 1f + wave * 0.035f);
             context.getMatrices().translate(-(row.displayX + cardW * 0.5f),
-                    -(y + cardH * 0.5f), 0f);
+                    -(y + cardH * 0.5f));
             renderCard(context, row, row.displayX, y, alpha * row.alpha.value(), 1f);
-            context.getMatrices().pop();
+            context.getMatrices().popMatrix();
         }
     }
 
@@ -296,10 +297,10 @@ public final class AccountSwitcherScreen extends Screen {
         float shiftedY = y + (1f - appear) * 3f * scale + (1f - creation) * 7f * scale;
         float grow = (0.985f + appear * 0.015f)
                 * (0.94f + creation * 0.06f) * (1f + hover * 0.008f);
-        context.getMatrices().push();
-        context.getMatrices().translate(x + cardW * 0.5f, shiftedY + cardH * 0.5f, 0f);
-        context.getMatrices().scale(grow, grow, 1f);
-        context.getMatrices().translate(-(x + cardW * 0.5f), -(shiftedY + cardH * 0.5f), 0f);
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate(x + cardW * 0.5f, shiftedY + cardH * 0.5f);
+        context.getMatrices().scale(grow, grow);
+        context.getMatrices().translate(-(x + cardW * 0.5f), -(shiftedY + cardH * 0.5f));
 
         int background = RenderUtil.lerpColor(CARD, CARD_HOVER, hover);
         RenderUtil.drawRoundedRect(context, x, shiftedY, cardW, cardH, 6f * scale,
@@ -307,7 +308,7 @@ public final class AccountSwitcherScreen extends Screen {
 
         float avatar = 14f * scale;
         Identifier skin = skins.getOrDefault(row.account.uuid(),
-                DefaultSkinHelper.getSkinTextures(row.account.uuid()).texture());
+                DefaultSkinHelper.getSkinTextures(row.account.uuid()).body().texturePath());
         Draw.imagePlayerHeadRounded(context, skin, x + 4.5f * scale,
                 shiftedY + 5.25f * scale, avatar, 2.5f * scale, alpha);
 
@@ -343,7 +344,7 @@ public final class AccountSwitcherScreen extends Screen {
         drawCenteredIcon(context, SolarIcons.CLOSE,
                 x + cardW - 4.4f * scale, iconCenterY, closeSize,
                 RenderUtil.withAlpha(RenderUtil.lerpColor(MUTED, DELETE, deleteHover), alpha * (0.45f + deleteHover * 0.50f)));
-        context.getMatrices().pop();
+        context.getMatrices().popMatrix();
     }
 
     private void renderInput(DrawContext context, float alpha) {
@@ -373,10 +374,10 @@ public final class AccountSwitcherScreen extends Screen {
         float scale = layoutScale();
         float hover = addHover.value();
         float grow = 1f + hover * 0.012f;
-        context.getMatrices().push();
-        context.getMatrices().translate(addX + addW * 0.5f, inputY + inputH * 0.5f, 0f);
-        context.getMatrices().scale(grow, grow, 1f);
-        context.getMatrices().translate(-(addX + addW * 0.5f), -(inputY + inputH * 0.5f), 0f);
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate(addX + addW * 0.5f, inputY + inputH * 0.5f);
+        context.getMatrices().scale(grow, grow);
+        context.getMatrices().translate(-(addX + addW * 0.5f), -(inputY + inputH * 0.5f));
         RenderUtil.drawRoundedRect(context, addX, inputY, addW, inputH, 5f * scale,
                 RenderUtil.withAlpha(RenderUtil.lerpColor(ACCENT, RenderUtil.lighten(ACCENT, 0.08f), hover), alpha * 0.98f));
         String label = ClientLanguage.text("ui.account.add", "Создать");
@@ -389,7 +390,7 @@ public final class AccountSwitcherScreen extends Screen {
         CustomFontRenderer.drawRightText(context, SolarIcons.USER, addX + addW - 4f * scale,
                 iconY, iconSize,
                 RenderUtil.withAlpha(TEXT, alpha), FontWeight.SOLAR_ICONS);
-        context.getMatrices().pop();
+        context.getMatrices().popMatrix();
     }
 
     private void renderScrollbar(DrawContext context, float alpha) {
@@ -650,11 +651,11 @@ public final class AccountSwitcherScreen extends Screen {
 
     private void primeSkin(AccountProfile account) {
         if (account == null || client == null) return;
-        skins.putIfAbsent(account.uuid(), DefaultSkinHelper.getSkinTextures(account.uuid()).texture());
+        skins.putIfAbsent(account.uuid(), DefaultSkinHelper.getSkinTextures(account.uuid()).body().texturePath());
         try {
             GameProfile profile = new GameProfile(account.uuid(), account.name());
             client.getSkinProvider().fetchSkinTextures(profile).thenAccept(optional -> optional.ifPresent(skin -> {
-                if (client != null) client.execute(() -> skins.put(account.uuid(), skin.texture()));
+                if (client != null) client.execute(() -> skins.put(account.uuid(), skin.body().texturePath()));
             }));
         } catch (Throwable ignored) {
         }
@@ -749,9 +750,12 @@ public final class AccountSwitcherScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(Click click, boolean doubled) {
         if (closing) return true;
-        if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
+        double mouseX = click.x();
+        double mouseY = click.y();
+        int button = click.button();
+        if (button != 0) return super.mouseClicked(click, doubled);
         float mx = ScreenScaleUtil.screenToVirtual(mouseX);
         float my = ScreenScaleUtil.screenToVirtual(mouseY);
         float scale = layoutScale();
@@ -804,12 +808,13 @@ public final class AccountSwitcherScreen extends Screen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    public boolean keyPressed(KeyInput keyInput) {
+        int keyCode = keyInput.key();
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             close();
             return true;
         }
-        if (!inputActive) return super.keyPressed(keyCode, scanCode, modifiers);
+        if (!inputActive) return super.keyPressed(keyInput);
         if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
             addAccount();
             return true;
@@ -818,16 +823,20 @@ public final class AccountSwitcherScreen extends Screen {
             updateInput(input.substring(0, input.length() - 1));
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(keyInput);
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
-        if (closing || !inputActive) return super.charTyped(chr, modifiers);
+    public boolean charTyped(CharInput charInput) {
+        if (closing || !inputActive) return super.charTyped(charInput);
         if (input.length() >= 16) return true;
-        if (Character.isLetterOrDigit(chr) || chr == '_') {
-            updateInput(input + chr);
-            return true;
+        int codepoint = charInput.codepoint();
+        if (codepoint <= Character.MAX_VALUE) {
+            char chr = (char) codepoint;
+            if (Character.isLetterOrDigit(chr) || chr == '_') {
+                updateInput(input + chr);
+                return true;
+            }
         }
         return true;
     }
@@ -865,13 +874,13 @@ public final class AccountSwitcherScreen extends Screen {
         float symbolW = CustomFontRenderer.getTextWidth(removedChar, size, FontWeight.SEMIBOLD);
         float symbolX = x + CustomFontRenderer.getTextWidth(input, size, FontWeight.SEMIBOLD);
         float shrink = 1f - 0.72f * RenderUtil.easeInQuad(progress);
-        context.getMatrices().push();
-        context.getMatrices().translate(symbolX + symbolW * 0.5f, y + size * 0.5f, 0f);
-        context.getMatrices().multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-50f * progress));
-        context.getMatrices().scale(shrink, shrink, 1f);
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate(symbolX + symbolW * 0.5f, y + size * 0.5f);
+        context.getMatrices().rotate((float) Math.toRadians(-50f * progress));
+        context.getMatrices().scale(shrink, shrink);
         CustomFontRenderer.drawText(context, removedChar, -symbolW * 0.5f, -size * 0.5f, size,
                 RenderUtil.withAlpha(TEXT, alpha * (1f - progress)), FontWeight.SEMIBOLD);
-        context.getMatrices().pop();
+        context.getMatrices().popMatrix();
     }
 
     private static String formatDate(long createdAt) {
@@ -888,12 +897,12 @@ public final class AccountSwitcherScreen extends Screen {
 
     private static void renderScaled(DrawContext context, float x, float y, float width, float height,
                                      float scale, Runnable render) {
-        context.getMatrices().push();
-        context.getMatrices().translate(x + width * 0.5f, y + height * 0.5f, 0f);
-        context.getMatrices().scale(scale, scale, 1f);
-        context.getMatrices().translate(-(x + width * 0.5f), -(y + height * 0.5f), 0f);
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate(x + width * 0.5f, y + height * 0.5f);
+        context.getMatrices().scale(scale, scale);
+        context.getMatrices().translate(-(x + width * 0.5f), -(y + height * 0.5f));
         render.run();
-        context.getMatrices().pop();
+        context.getMatrices().popMatrix();
     }
 
     private static boolean inside(double mouseX, double mouseY, float x, float y, float width, float height) {

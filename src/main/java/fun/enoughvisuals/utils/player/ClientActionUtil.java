@@ -72,7 +72,7 @@ public final class ClientActionUtil {
 
     public static void selectHotbar(int slot) {
         if (mc.player != null && slot >= 0 && slot <= 8) {
-            mc.player.getInventory().selectedSlot = slot;
+            mc.player.getInventory().setSelectedSlot(slot);
         }
     }
 

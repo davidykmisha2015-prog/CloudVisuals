@@ -5,77 +5,57 @@ import fun.enoughvisuals.utils.render.RenderUtil;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.hud.DebugHud;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.List;
+
 @Mixin(DebugHud.class)
 public class DebugHudMixin {
 
-    @Shadow
-    private boolean showDebugHud;
+    @Unique
+    private boolean enough$lastVisible;
 
     @Unique
-    private boolean enough$leftTransform;
+    private boolean enough$textTransform;
 
-    @Unique
-    private boolean enough$rightTransform;
-
-    @Inject(method = "toggleDebugHud", at = @At("RETURN"))
-    private void enough$debugHudToggled(CallbackInfo ci) {
-        Animations.markDebugHudToggled(showDebugHud);
-    }
-
-    @Inject(method = "shouldShowDebugHud", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "shouldShowDebugHud", at = @At("RETURN"), cancellable = true)
     private void enough$keepDebugHudDuringClose(CallbackInfoReturnable<Boolean> cir) {
-        Animations animations = Animations.active();
-        if (animations != null && animations.debugHudAnimation.get() && animations.shouldRenderDebugHud()) {
-            cir.setReturnValue(true);
+        boolean visible = cir.getReturnValueZ();
+        if (visible != enough$lastVisible) {
+            enough$lastVisible = visible;
+            Animations.markDebugHudToggled(visible);
+        }
+        if (!visible) {
+            Animations animations = Animations.active();
+            if (animations != null && animations.debugHudAnimation.get() && animations.shouldRenderDebugHud()) {
+                cir.setReturnValue(true);
+            }
         }
     }
 
-    @Inject(method = "drawLeftText", at = @At("HEAD"))
-    private void enough$pushLeftDebugAnimation(DrawContext context, CallbackInfo ci) {
-        enough$leftTransform = false;
+    @Inject(method = "drawText", at = @At("HEAD"))
+    private void enough$pushDebugAnimation(DrawContext context, List<String> text, boolean left, CallbackInfo ci) {
+        enough$textTransform = false;
         Animations animations = Animations.active();
         if (animations == null || !animations.debugHudAnimation.get()) return;
 
         float progress = RenderUtil.easeOutCubic(animations.debugHudProgress());
         if (progress >= 0.999f) return;
 
-        context.getMatrices().push();
-        context.getMatrices().translate((1f - progress) * -(context.getScaledWindowWidth() * 0.45f + 32f), 0f, 0f);
-        enough$leftTransform = true;
+        float dir = left ? -1f : 1f;
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate((1f - progress) * dir * (context.getScaledWindowWidth() * 0.45f + 32f), 0f);
+        enough$textTransform = true;
     }
 
-    @Inject(method = "drawLeftText", at = @At("RETURN"))
-    private void enough$popLeftDebugAnimation(DrawContext context, CallbackInfo ci) {
-        if (!enough$leftTransform) return;
-        context.getMatrices().pop();
-        enough$leftTransform = false;
-    }
-
-    @Inject(method = "drawRightText", at = @At("HEAD"))
-    private void enough$pushRightDebugAnimation(DrawContext context, CallbackInfo ci) {
-        enough$rightTransform = false;
-        Animations animations = Animations.active();
-        if (animations == null || !animations.debugHudAnimation.get()) return;
-
-        float progress = RenderUtil.easeOutCubic(animations.debugHudProgress());
-        if (progress >= 0.999f) return;
-
-        context.getMatrices().push();
-        context.getMatrices().translate((1f - progress) * (context.getScaledWindowWidth() * 0.45f + 32f), 0f, 0f);
-        enough$rightTransform = true;
-    }
-
-    @Inject(method = "drawRightText", at = @At("RETURN"))
-    private void enough$popRightDebugAnimation(DrawContext context, CallbackInfo ci) {
-        if (!enough$rightTransform) return;
-        context.getMatrices().pop();
-        enough$rightTransform = false;
+    @Inject(method = "drawText", at = @At("RETURN"))
+    private void enough$popDebugAnimation(DrawContext context, List<String> text, boolean left, CallbackInfo ci) {
+        if (!enough$textTransform) return;
+        context.getMatrices().popMatrix();
+        enough$textTransform = false;
     }
 }

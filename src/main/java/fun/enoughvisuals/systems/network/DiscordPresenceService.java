@@ -1,25 +1,42 @@
 package fun.enoughvisuals.systems.network;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import fun.enoughvisuals.systems.modules.modules.client.DiscordRPC;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.net.StandardProtocolFamily;
+import java.net.UnixDomainSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Minimal synchronous Discord IPC client. All pipe I/O stays on one worker. */
+/**
+ * Cross-platform Discord IPC Rich Presence client.
+ * Supports Linux/macOS Unix domain sockets (native Discord, Flatpak, Snap, Vesktop, Equibop)
+ * and Windows named pipes. All socket/pipe I/O stays on a single daemon worker.
+ */
 public final class DiscordPresenceService {
     private static final Logger LOGGER = LoggerFactory.getLogger("EnoughVisuals/DiscordRPC");
-    private static final long APPLICATION_ID = 1526949056717258823L;
     private static final long STARTED_AT = System.currentTimeMillis() / 1000L;
     private static final long REPUBLISH_INTERVAL_MS = TimeUnit.MINUTES.toMillis(2);
     private static final DiscordPresenceService INSTANCE = new DiscordPresenceService();
@@ -32,7 +49,8 @@ public final class DiscordPresenceService {
     });
 
     private volatile DiscordPipe pipe;
-    private volatile String lastRole;
+    private volatile long connectedAppId;
+    private volatile PresenceSnapshot lastSnapshot;
     private volatile long lastActivityUpdateAt;
 
     private DiscordPresenceService() {
@@ -45,32 +63,65 @@ public final class DiscordPresenceService {
     public void start() {
         if (!started.compareAndSet(false, true)) return;
         LOGGER.info("Starting Discord Rich Presence");
-        scheduler.scheduleWithFixedDelay(this::refreshOrReconnectSafely, 0, 15, TimeUnit.SECONDS);
+        scheduler.scheduleWithFixedDelay(this::refreshOrReconnectSafely, 0, 4, TimeUnit.SECONDS);
+    }
+
+    public void requestRefresh() {
+        if (!started.get() || scheduler.isShutdown()) return;
+        try {
+            scheduler.execute(this::refreshOrReconnectSafely);
+        } catch (Throwable ignored) {
+        }
     }
 
     private void refreshOrReconnectSafely() {
         if (!started.get()) return;
         try {
+            DiscordRPC module = DiscordRPC.getInstance();
+            PresenceSnapshot snapshot = module != null ? module.snapshot() : PresenceSnapshot.DISABLED;
+
+            if (!snapshot.enabled()) {
+                if (pipe != null) {
+                    try {
+                        pipe.clearActivity();
+                    } catch (Throwable ignored) {
+                    }
+                    closePipe();
+                    lastSnapshot = null;
+                    lastActivityUpdateAt = 0L;
+                    LOGGER.info("Discord Rich Presence disabled");
+                }
+                return;
+            }
+
+            if (pipe != null && connectedAppId != snapshot.appId()) {
+                closePipe();
+                lastSnapshot = null;
+                lastActivityUpdateAt = 0L;
+            }
+
             DiscordPipe current = pipe;
             if (current == null) {
-                current = DiscordPipe.connect(APPLICATION_ID);
+                current = DiscordPipe.connect(snapshot.appId());
                 pipe = current;
-                lastRole = null;
+                connectedAppId = snapshot.appId();
+                lastSnapshot = null;
                 lastActivityUpdateAt = 0L;
                 LOGGER.info("Discord Rich Presence connected through {}", current.path());
             }
 
-            String role = RemoteConfig.getInstance().getLauncherRole();
             long now = System.currentTimeMillis();
-            if (role.equals(lastRole) && now - lastActivityUpdateAt < REPUBLISH_INTERVAL_MS) return;
+            if (snapshot.equals(lastSnapshot) && now - lastActivityUpdateAt < REPUBLISH_INTERVAL_MS) {
+                return;
+            }
 
-            current.publish(role);
-            lastRole = role;
+            current.publish(snapshot);
+            lastSnapshot = snapshot;
             lastActivityUpdateAt = System.currentTimeMillis();
-            LOGGER.info("Discord Rich Presence activity published");
+            LOGGER.debug("Discord Rich Presence activity published");
         } catch (Throwable error) {
             closePipe();
-            lastRole = null;
+            lastSnapshot = null;
             lastActivityUpdateAt = 0L;
             LOGGER.debug("Discord RPC unavailable: {}", rootMessage(error));
         }
@@ -85,6 +136,7 @@ public final class DiscordPresenceService {
     private void closePipe() {
         DiscordPipe current = pipe;
         pipe = null;
+        connectedAppId = 0L;
         if (current == null) return;
         try {
             current.close();
@@ -98,6 +150,79 @@ public final class DiscordPresenceService {
         return current.toString();
     }
 
+    public record PresenceSnapshot(
+            boolean enabled,
+            long appId,
+            String details,
+            String state,
+            String largeImageKey,
+            String largeImageText,
+            boolean showTimer,
+            boolean showButtons
+    ) {
+        public static final PresenceSnapshot DISABLED = new PresenceSnapshot(
+                false, DiscordRPC.DEFAULT_APP_ID, "", "", "", "", false, false
+        );
+    }
+
+    private interface Transport extends AutoCloseable {
+        String path();
+        void writeAll(byte[] data) throws IOException;
+        void readFully(byte[] dst) throws IOException;
+        @Override
+        void close() throws IOException;
+    }
+
+    private static final class WindowsPipeTransport implements Transport {
+        private final String path;
+        private final RandomAccessFile file;
+
+        private WindowsPipeTransport(String path, RandomAccessFile file) {
+            this.path = path;
+            this.file = file;
+        }
+
+        @Override public String path() { return path; }
+        @Override public void writeAll(byte[] data) throws IOException { file.write(data); }
+        @Override public void readFully(byte[] dst) throws IOException { file.readFully(dst); }
+        @Override public void close() throws IOException { file.close(); }
+    }
+
+    private static final class UnixSocketTransport implements Transport {
+        private final String path;
+        private final SocketChannel channel;
+
+        private UnixSocketTransport(String path, SocketChannel channel) {
+            this.path = path;
+            this.channel = channel;
+        }
+
+        @Override public String path() { return path; }
+
+        @Override
+        public void writeAll(byte[] data) throws IOException {
+            ByteBuffer buf = ByteBuffer.wrap(data);
+            while (buf.hasRemaining()) {
+                int written = channel.write(buf);
+                if (written < 0) throw new EOFException("Discord IPC socket closed during write");
+            }
+        }
+
+        @Override
+        public void readFully(byte[] dst) throws IOException {
+            ByteBuffer buf = ByteBuffer.wrap(dst);
+            while (buf.hasRemaining()) {
+                int read = channel.read(buf);
+                if (read < 0) throw new EOFException("Discord IPC socket closed during read");
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            channel.close();
+        }
+    }
+
     private static final class DiscordPipe implements AutoCloseable {
         private static final int OP_HANDSHAKE = 0;
         private static final int OP_FRAME = 1;
@@ -106,71 +231,142 @@ public final class DiscordPresenceService {
         private static final int OP_PONG = 4;
         private static final int MAX_PAYLOAD_BYTES = 1024 * 1024;
 
-        private final String path;
-        private final RandomAccessFile file;
+        private final Transport transport;
 
-        private DiscordPipe(String path, RandomAccessFile file) {
-            this.path = path;
-            this.file = file;
+        private DiscordPipe(Transport transport) {
+            this.transport = transport;
         }
 
         static DiscordPipe connect(long applicationId) throws IOException {
+            boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+            return windows ? connectWindows(applicationId) : connectUnix(applicationId);
+        }
+
+        private static DiscordPipe connectWindows(long applicationId) throws IOException {
             IOException lastError = null;
             for (int index = 0; index < 10; index++) {
                 String path = "\\\\.\\pipe\\discord-ipc-" + index;
                 RandomAccessFile file = null;
                 try {
                     file = new RandomAccessFile(path, "rw");
-                    DiscordPipe pipe = new DiscordPipe(path, file);
-                    JsonObject handshake = new JsonObject();
-                    handshake.addProperty("v", 1);
-                    handshake.addProperty("client_id", Long.toUnsignedString(applicationId));
-                    pipe.writeFrame(OP_HANDSHAKE, handshake);
-                    Frame response = pipe.readApplicationFrame();
-                    if (response.opcode() != OP_FRAME) {
-                        throw new IOException("Unexpected Discord handshake opcode " + response.opcode());
-                    }
-                    String event = string(response.payload(), "evt");
-                    if (!"READY".equals(event)) {
-                        throw new IOException("Discord handshake rejected: " + response.payload());
-                    }
-                    return pipe;
+                    return handshake(new WindowsPipeTransport(path, file), applicationId);
                 } catch (IOException error) {
                     lastError = error;
                     if (file != null) {
-                        try {
-                            file.close();
-                        } catch (IOException ignored) {
-                        }
+                        try { file.close(); } catch (IOException ignored) {}
                     }
                 }
             }
             throw lastError == null ? new IOException("Discord IPC pipe not found") : lastError;
         }
 
-        void publish(String role) throws IOException {
-            JsonObject timestamps = new JsonObject();
-            timestamps.addProperty("start", STARTED_AT);
+        private static DiscordPipe connectUnix(long applicationId) throws IOException {
+            IOException lastError = null;
+            for (Path candidate : unixSocketCandidates()) {
+                if (!Files.exists(candidate)) continue;
+                SocketChannel channel = null;
+                try {
+                    channel = SocketChannel.open(StandardProtocolFamily.UNIX);
+                    channel.connect(UnixDomainSocketAddress.of(candidate));
+                    return handshake(new UnixSocketTransport(candidate.toString(), channel), applicationId);
+                } catch (IOException error) {
+                    lastError = error;
+                    if (channel != null) {
+                        try { channel.close(); } catch (IOException ignored) {}
+                    }
+                }
+            }
+            throw lastError == null ? new IOException("Discord IPC Unix socket not found") : lastError;
+        }
 
-            JsonObject assets = new JsonObject();
-            assets.addProperty("large_image", "icon");
-            assets.addProperty("large_text", "Enough Visuals");
+        private static List<Path> unixSocketCandidates() {
+            Set<String> dirs = new LinkedHashSet<>();
+            addEnvDir(dirs, System.getenv("XDG_RUNTIME_DIR"));
+            String xdg = System.getenv("XDG_RUNTIME_DIR");
+            if (xdg != null && !xdg.isBlank()) {
+                dirs.add(xdg + "/app/com.discordapp.Discord");
+                dirs.add(xdg + "/app/com.discordapp.DiscordCanary");
+                dirs.add(xdg + "/app/com.discordapp.DiscordPTB");
+                dirs.add(xdg + "/app/dev.vencord.Vesktop");
+                dirs.add(xdg + "/app/io.github.equicord.equibop");
+                dirs.add(xdg + "/snap.discord");
+            }
+            addEnvDir(dirs, System.getenv("TMPDIR"));
+            addEnvDir(dirs, System.getenv("TMP"));
+            addEnvDir(dirs, System.getenv("TEMP"));
+            dirs.add("/tmp");
 
+            List<Path> paths = new ArrayList<>();
+            for (String dir : dirs) {
+                for (int i = 0; i < 10; i++) {
+                    paths.add(Path.of(dir, "discord-ipc-" + i));
+                }
+            }
+            return paths;
+        }
+
+        private static void addEnvDir(Set<String> dirs, String value) {
+            if (value != null && !value.isBlank()) {
+                dirs.add(value.endsWith("/") ? value.substring(0, value.length() - 1) : value);
+            }
+        }
+
+        private static DiscordPipe handshake(Transport transport, long applicationId) throws IOException {
+            DiscordPipe pipe = new DiscordPipe(transport);
+            JsonObject handshake = new JsonObject();
+            handshake.addProperty("v", 1);
+            handshake.addProperty("client_id", Long.toUnsignedString(applicationId));
+            pipe.writeFrame(OP_HANDSHAKE, handshake);
+            Frame response = pipe.readApplicationFrame();
+            if (response.opcode() != OP_FRAME) {
+                throw new IOException("Unexpected Discord handshake opcode " + response.opcode());
+            }
+            String event = string(response.payload(), "evt");
+            if (!"READY".equals(event)) {
+                throw new IOException("Discord handshake rejected: " + response.payload());
+            }
+            return pipe;
+        }
+
+        void publish(PresenceSnapshot snapshot) throws IOException {
             JsonObject activity = new JsonObject();
             activity.addProperty("type", 0);
-            activity.addProperty("details", "Build: 2.6");
-            activity.addProperty("state", "Role: " + role);
-            activity.add("timestamps", timestamps);
-            activity.add("assets", assets);
+            if (!snapshot.details().isBlank()) {
+                activity.addProperty("details", snapshot.details());
+            }
+            if (!snapshot.state().isBlank()) {
+                activity.addProperty("state", snapshot.state());
+            }
+            if (snapshot.showTimer()) {
+                JsonObject timestamps = new JsonObject();
+                timestamps.addProperty("start", STARTED_AT);
+                activity.add("timestamps", timestamps);
+            }
 
-            com.google.gson.JsonArray buttons = new com.google.gson.JsonArray();
-            buttons.add(button("Site", "https://enoughvisuals.fun"));
-            buttons.add(button("Telegram", "https://t.me/enoughvisuals"));
-            activity.add("buttons", buttons);
+            JsonObject assets = new JsonObject();
+            if (!snapshot.largeImageKey().isBlank()) {
+                assets.addProperty("large_image", snapshot.largeImageKey());
+            }
+            if (!snapshot.largeImageText().isBlank()) {
+                assets.addProperty("large_text", snapshot.largeImageText());
+            }
+            if (!assets.isEmpty()) {
+                activity.add("assets", assets);
+            }
 
+            sendActivityCommand(activity);
+        }
+
+        void clearActivity() throws IOException {
+            sendActivityCommand(null);
+        }
+
+        private void sendActivityCommand(JsonObject activity) throws IOException {
             JsonObject args = new JsonObject();
             args.addProperty("pid", ProcessHandle.current().pid());
-            args.add("activity", activity);
+            if (activity != null) {
+                args.add("activity", activity);
+            }
 
             JsonObject command = new JsonObject();
             command.addProperty("cmd", "SET_ACTIVITY");
@@ -203,7 +399,7 @@ public final class DiscordPresenceService {
 
         private Frame readFrame() throws IOException {
             byte[] header = new byte[8];
-            file.readFully(header);
+            transport.readFully(header);
             ByteBuffer headerBuffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
             int opcode = headerBuffer.getInt();
             int length = headerBuffer.getInt();
@@ -211,7 +407,7 @@ public final class DiscordPresenceService {
                 throw new IOException("Invalid Discord IPC payload length " + length);
             }
             byte[] payload = new byte[length];
-            file.readFully(payload);
+            transport.readFully(payload);
             JsonObject json;
             try {
                 json = length == 0
@@ -229,11 +425,11 @@ public final class DiscordPresenceService {
             frame.putInt(opcode);
             frame.putInt(bytes.length);
             frame.put(bytes);
-            file.write(frame.array());
+            transport.writeAll(frame.array());
         }
 
         String path() {
-            return path;
+            return transport.path();
         }
 
         @Override
@@ -245,7 +441,7 @@ public final class DiscordPresenceService {
                 writeFrame(OP_CLOSE, close);
             } catch (IOException ignored) {
             } finally {
-                file.close();
+                transport.close();
             }
         }
 

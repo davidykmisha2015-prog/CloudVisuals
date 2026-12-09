@@ -1,10 +1,11 @@
 package fun.enoughvisuals.systems.modules.modules.visual;
 
+import fun.enoughvisuals.utils.render.GlBridge;
 import net.minecraft.block.Block;
 import net.minecraft.block.ShulkerBoxBlock;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.ContainerComponent;
@@ -78,7 +79,7 @@ public final class ShulkerPreview extends Module {
         if (mc == null || mc.getWindow() == null) {
             return false;
         }
-        return InputUtil.isKeyPressed(mc.getWindow().getHandle(), key);
+        return InputUtil.isKeyPressed(mc.getWindow(), key);
     }
 
     public ContainerComponent extractContainer(ItemStack stack) {
@@ -132,9 +133,8 @@ public final class ShulkerPreview extends Module {
         if (y < 4) y = 4;
         if (y + PREVIEW_H > screenH - 4) y = screenH - 4 - PREVIEW_H;
 
-        context.draw();
-        context.getMatrices().push();
-        context.getMatrices().translate(0.0F, 0.0F, 500.0F);
+        GlBridge.flushGui();
+        context.getMatrices().pushMatrix();
 
         int tintArgb = -1;
         if (colorByShulker.get()) {
@@ -150,8 +150,8 @@ public final class ShulkerPreview extends Module {
             }
         }
 
-        context.drawGuiTexture(RenderLayer::getGuiTextured, PANEL_SPRITE, x, y, PREVIEW_W, PREVIEW_H, tintArgb);
-        context.draw();
+        context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, PANEL_SPRITE, x, y, PREVIEW_W, PREVIEW_H, tintArgb);
+        GlBridge.flushGui();
 
         int tick = mc.inGameHud != null ? mc.inGameHud.getTicks() : 0;
         if (hoveredStack != lastHoveredStack || container != lastContainer || tick != lastTick) {
@@ -198,7 +198,7 @@ public final class ShulkerPreview extends Module {
             boolean highlighted = i == hoveredSlot;
 
             if (highlighted) {
-                context.drawGuiTexture(RenderLayer::getGuiTexturedOverlay, SLOT_HIGHLIGHT_BACK, slotX - HIGHLIGHT_OFFSET, slotY - HIGHLIGHT_OFFSET, HIGHLIGHT_SIZE, HIGHLIGHT_SIZE);
+                context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, SLOT_HIGHLIGHT_BACK, slotX - HIGHLIGHT_OFFSET, slotY - HIGHLIGHT_OFFSET, HIGHLIGHT_SIZE, HIGHLIGHT_SIZE);
             }
 
             context.drawItem(stack, slotX, slotY);
@@ -207,12 +207,12 @@ public final class ShulkerPreview extends Module {
             }
 
             if (highlighted) {
-                context.drawGuiTexture(RenderLayer::getGuiTextured, SLOT_HIGHLIGHT_FRONT, slotX - HIGHLIGHT_OFFSET, slotY - HIGHLIGHT_OFFSET, HIGHLIGHT_SIZE, HIGHLIGHT_SIZE);
+                context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, SLOT_HIGHLIGHT_FRONT, slotX - HIGHLIGHT_OFFSET, slotY - HIGHLIGHT_OFFSET, HIGHLIGHT_SIZE, HIGHLIGHT_SIZE);
             }
         }
 
-        context.draw();
-        context.getMatrices().pop();
+        GlBridge.flushGui();
+        context.getMatrices().popMatrix();
     }
 
     private static boolean computeOverlayFlag(ItemStack stack, MinecraftClient mc) {

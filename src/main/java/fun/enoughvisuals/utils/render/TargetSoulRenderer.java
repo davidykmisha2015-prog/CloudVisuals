@@ -1,16 +1,10 @@
 package fun.enoughvisuals.utils.render;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.modules.modules.client.CustomTheme;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.ShaderProgramKeys;
-import net.minecraft.client.render.BufferBuilder;
-import net.minecraft.client.render.BufferRenderer;
 import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.Tessellator;
-import net.minecraft.client.render.VertexFormat;
-import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.util.Identifier;
@@ -21,7 +15,7 @@ import org.lwjgl.opengl.GL11;
 import fun.enoughvisuals.port.EasedAnimation;
 import fun.enoughvisuals.port.Easings;
 
-/** Ported TargetESP's "Обычный" ghost mode, with only the 1.21.4 buffer adapter changed. */
+/** Ported TargetESP's "Обычный" ghost mode, using GlBridge.Batch for 1.21.11. */
 public final class TargetSoulRenderer {
     private static final Identifier GLOW = Identifier.of("enoughfx", "textures/world/glow.png");
     private final EasedAnimation hurtAnimation = new EasedAnimation();
@@ -36,7 +30,11 @@ public final class TargetSoulRenderer {
 
     public void render(WorldRenderContext context, LivingEntity livingEntity, float alpha, float tickDelta, boolean throughWalls) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (livingEntity == null || context == null || context.matrixStack() == null || context.camera() == null) {
+        if (livingEntity == null || context == null || context.matrices() == null || client.gameRenderer == null) {
+            return;
+        }
+        Camera camera8 = client.gameRenderer.getCamera();
+        if (camera8 == null) {
             return;
         }
         if (targetId != livingEntity.getId()) {
@@ -54,8 +52,7 @@ public final class TargetSoulRenderer {
         float floatValue79 = 0.4F - 0.1F * floatValue77;
         double doubleValue69 = 6 - (int)(1.0F * floatValue77);
         int intValue69 = 40 - (int)(12.0F * floatValue77);
-        Vec3d vec3d24 = client.gameRenderer.getCamera().getPos();
-        Camera camera8 = client.gameRenderer.getCamera();
+        Vec3d vec3d24 = camera8.getCameraPos();
         if (timestamp == 0L) {
             timestamp = System.currentTimeMillis();
         }
@@ -78,21 +75,19 @@ public final class TargetSoulRenderer {
         boolean cull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         boolean depthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
         int depthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
-        RenderSystem.enableBlend();
-        RenderSystem.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
         if (throughWalls) {
-            RenderSystem.disableDepthTest();
+            GlStateManager._disableDepthTest();
         } else {
-            RenderSystem.enableDepthTest();
-            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+            GlStateManager._enableDepthTest();
+            GlStateManager._depthFunc(GL11.GL_LEQUAL);
         }
-        RenderSystem.depthMask(false);
-        RenderSystem.disableCull();
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_TEX_COLOR);
-        RenderSystem.setShaderTexture(0, GLOW);
+        GlStateManager._depthMask(false);
+        GlStateManager._disableCull();
 
-        BufferBuilder vertexConsumer9 = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
-        MatrixStack matrixStack = context.matrixStack();
+        GlBridge.Batch vertexConsumer9 = GlBridge.Batch.posTexColor(GlBridge.Batch.MODE_QUADS);
+        MatrixStack matrixStack = context.matrices();
         matrixStack.push();
         matrixStack.translate(doubleValue70 - vec3d24.x, doubleValue71 - vec3d24.y, doubleValue72 - vec3d24.z);
         float floatValue81 = 0.3F;
@@ -143,14 +138,14 @@ public final class TargetSoulRenderer {
         }
 
         matrixStack.pop();
-        BufferRenderer.drawWithGlobalProgram(vertexConsumer9.end());
+        vertexConsumer9.drawWorld(GLOW);
 
-        RenderSystem.depthMask(depthMask);
-        RenderSystem.depthFunc(depthFunc);
-        if (cull) RenderSystem.enableCull(); else RenderSystem.disableCull();
-        if (depth) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
-        if (blend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
-        RenderSystem.defaultBlendFunc();
+        GlStateManager._depthMask(depthMask);
+        GlStateManager._depthFunc(depthFunc);
+        if (cull) GlStateManager._enableCull(); else GlStateManager._disableCull();
+        if (depth) GlStateManager._enableDepthTest(); else GlStateManager._disableDepthTest();
+        if (blend) GlStateManager._enableBlend(); else GlStateManager._disableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
     }
 
     private static void billboard(MatrixStack matrixStack, Camera camera, float size) {
@@ -177,14 +172,14 @@ public final class TargetSoulRenderer {
         return Math.max(0, Math.min(255, alpha)) << 24 | color & 0x00FFFFFF;
     }
 
-    private static void invoke16(BufferBuilder vertexConsumer, Matrix4f matrix4f, int i, int j, int k, int l, float f) {
+    private static void invoke16(GlBridge.Batch vertexConsumer, Matrix4f matrix4f, int i, int j, int k, int l, float f) {
         vertex(vertexConsumer, matrix4f, 0.0F, -f, 0.0F, 0.0F, i);
         vertex(vertexConsumer, matrix4f, -f, -f, 0.0F, 1.0F, j);
         vertex(vertexConsumer, matrix4f, -f, 0.0F, 1.0F, 1.0F, k);
         vertex(vertexConsumer, matrix4f, 0.0F, 0.0F, 1.0F, 0.0F, l);
     }
 
-    private static void vertex(BufferBuilder consumer, Matrix4f matrix, float x, float y, float u, float v, int color) {
-        consumer.vertex(matrix, x, y, 0.0F).texture(u, v).color(color);
+    private static void vertex(GlBridge.Batch consumer, Matrix4f matrix, float x, float y, float u, float v, int color) {
+        consumer.vertex(matrix, x, y, 0.0F, u, v, color);
     }
 }

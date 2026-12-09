@@ -7,6 +7,7 @@ import com.google.gson.reflect.TypeToken;
 import fun.enoughvisuals.mixins.accessors.GameRendererAccessor;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.SolarIcons;
+import fun.enoughvisuals.utils.sound.EnoughSoundPlayer;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.render.Camera;
@@ -116,7 +117,7 @@ public final class GpsSystem {
 
     public List<WaypointView> listActiveWaypoints() {
         String scope = getCurrentScope();
-        Vec3d playerPos = mc.player == null ? null : mc.player.getPos();
+        Vec3d playerPos = mc.player == null ? null : mc.player.getEntityPos();
         List<Waypoint> active = waypoints.stream()
                 .filter(w -> w.scope.equals(scope))
                 .collect(Collectors.toList());
@@ -143,6 +144,7 @@ public final class GpsSystem {
         boolean removed = waypoints.remove(active.get(activeIndex));
         if (removed) {
             save();
+            EnoughSoundPlayer.playMarshrutRemoved();
         }
         return removed;
     }
@@ -160,6 +162,7 @@ public final class GpsSystem {
         waypoints.removeIf(w -> w.scope.equals(scope) && w.name.equalsIgnoreCase(name));
         waypoints.add(new Waypoint(name, x, y, z, scope, isEvent));
         save();
+        EnoughSoundPlayer.playMarshrut();
     }
 
     public void onChatMessage(String message) {
@@ -203,6 +206,7 @@ public final class GpsSystem {
                         Waypoint toRemove = activeWaypoints.get(index);
                         waypoints.remove(toRemove);
                         save();
+                        EnoughSoundPlayer.playMarshrutRemoved();
                         sendMessage("Метка '§d" + toRemove.name + "§f' удалена.");
                     } else {
                         sendMessage("§cМетка с таким номером не найдена.");
@@ -258,7 +262,10 @@ public final class GpsSystem {
         long now = System.currentTimeMillis();
 
         boolean removedOld = waypoints.removeIf(w -> w.isEvent && (now - w.createdAt > 900_000L));
-        if (removedOld) save();
+        if (removedOld) {
+            save();
+            EnoughSoundPlayer.playMarshrutRemoved();
+        }
 
         String scope = getCurrentScope();
         Camera camera = mc.gameRenderer.getCamera();
@@ -269,7 +276,7 @@ public final class GpsSystem {
             Vec3d pos2d = projectToScreen(w.x, w.y + 1.5, w.z, camera, tickDelta);
 
             if (pos2d != null) {
-                double dist = mc.player.getPos().distanceTo(w.getPos());
+                double dist = mc.player.getEntityPos().distanceTo(w.getPos());
                 drawGpsTag(ctx, w.name, (int)dist, (float)pos2d.x, (float)pos2d.y);
             }
         }
@@ -295,7 +302,7 @@ public final class GpsSystem {
     }
 
     private static Vec3d projectToScreen(double x, double y, double z, Camera camera, float tickDelta) {
-        Vec3d camPos = camera.getPos();
+        Vec3d camPos = camera.getCameraPos();
         Vector4f pos = new Vector4f((float) (x - camPos.x), (float) (y - camPos.y), (float) (z - camPos.z), 1.0f);
 
         Quaternionf rotation = new Quaternionf(camera.getRotation()).conjugate();

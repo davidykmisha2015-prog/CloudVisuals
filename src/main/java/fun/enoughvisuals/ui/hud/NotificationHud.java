@@ -105,15 +105,15 @@ public final class NotificationHud extends HudElement {
             float centerX = rowX + rowWidth * 0.5f;
             float centerY = rowY + ROW_HEIGHT * 0.5f * s;
 
-            ctx.getMatrices().push();
-            ctx.getMatrices().translate(centerX, centerY, 0f);
+            ctx.getMatrices().pushMatrix();
+            ctx.getMatrices().translate(centerX, centerY);
             float scaleIn = row.present()
                     ? 1.28f - 0.28f * visibility
                     : 0.96f + 0.04f * visibility;
-            ctx.getMatrices().scale(scaleIn, scaleIn, 1f);
-            ctx.getMatrices().translate(-centerX, -centerY, 0f);
+            ctx.getMatrices().scale(scaleIn, scaleIn);
+            ctx.getMatrices().translate(-centerX, -centerY);
             drawNotification(ctx, notification, rowX, rowY, rowWidth, s, rowAlpha);
-            ctx.getMatrices().pop();
+            ctx.getMatrices().popMatrix();
         }
     }
 

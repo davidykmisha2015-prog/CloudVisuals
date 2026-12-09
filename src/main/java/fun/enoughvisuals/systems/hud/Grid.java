@@ -109,8 +109,8 @@ public final class Grid {
         }
 
         float hudScale = HudElement.hudScale();
-        ctx.getMatrices().push();
-        ctx.getMatrices().scale(hudScale, hudScale, 1f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().scale(hudScale, hudScale);
         int color = RenderUtil.withAlpha(GUIDE_COLOR,
                 RenderUtil.easeOutQuad(guideAlpha) * 0.82f);
         for (Guide guide : guides) {
@@ -123,7 +123,7 @@ public final class Grid {
                         guide.end - guide.start, GUIDE_WIDTH, color);
             }
         }
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 
     public static void clear() {

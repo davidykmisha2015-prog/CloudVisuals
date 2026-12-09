@@ -12,7 +12,7 @@ import fun.enoughvisuals.utils.render.ScreenScaleUtil;
 import fun.enoughvisuals.utils.render.blur.GlassUtil;
 import fun.enoughvisuals.utils.system.ClientLanguage;
 import fun.enoughvisuals.utils.system.ClientLanguage.LanguageInfo;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
@@ -71,8 +71,8 @@ public final class LanguagePickerScreen extends Screen {
     }
 
     @Override
-    public void resize(MinecraftClient client, int width, int height) {
-        super.resize(client, width, height);
+    public void resize(int width, int height) {
+        super.resize(width, height);
         updateVirtualScreen();
     }
 
@@ -100,16 +100,16 @@ public final class LanguagePickerScreen extends Screen {
         updateScroll(layout);
         updateHover(layout, mouseVirtualX, mouseVirtualY);
 
-        context.getMatrices().push();
-        context.getMatrices().scale(screenScale, screenScale, 1f);
-        context.getMatrices().push();
+        context.getMatrices().pushMatrix();
+        context.getMatrices().scale(screenScale, screenScale);
+        context.getMatrices().pushMatrix();
         float contentScale = 0.985f + reveal * 0.015f;
-        context.getMatrices().translate(virtualWidth * 0.5f, virtualHeight * 0.5f, 0f);
-        context.getMatrices().scale(contentScale, contentScale, 1f);
-        context.getMatrices().translate(-virtualWidth * 0.5f, -virtualHeight * 0.5f, 0f);
+        context.getMatrices().translate(virtualWidth * 0.5f, virtualHeight * 0.5f);
+        context.getMatrices().scale(contentScale, contentScale);
+        context.getMatrices().translate(-virtualWidth * 0.5f, -virtualHeight * 0.5f);
         renderPanel(context, layout, reveal);
-        context.getMatrices().pop();
-        context.getMatrices().pop();
+        context.getMatrices().popMatrix();
+        context.getMatrices().popMatrix();
 
         if (!closing && reopenAfterNanos != 0L && System.nanoTime() >= reopenAfterNanos) {
             reopenAfterNanos = 0L;
@@ -194,10 +194,10 @@ public final class LanguagePickerScreen extends Screen {
         boolean selected = language.code().equals(configured)
                 || ("auto".equals(configured) && language.code().equals(ClientLanguage.activeLanguageCode()));
         float grow = 1f + hoverValue * 0.008f;
-        context.getMatrices().push();
-        context.getMatrices().translate(x + layout.cardW * 0.5f, y + layout.cardH * 0.5f, 0f);
-        context.getMatrices().scale(grow, grow, 1f);
-        context.getMatrices().translate(-(x + layout.cardW * 0.5f), -(y + layout.cardH * 0.5f), 0f);
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate(x + layout.cardW * 0.5f, y + layout.cardH * 0.5f);
+        context.getMatrices().scale(grow, grow);
+        context.getMatrices().translate(-(x + layout.cardW * 0.5f), -(y + layout.cardH * 0.5f));
 
         int background = RenderUtil.lerpColor(CARD, CARD_HOVER, hoverValue);
         RenderUtil.drawRoundedRect(context, x, y, layout.cardW, layout.cardH, 6f * layout.scale,
@@ -235,17 +235,17 @@ public final class LanguagePickerScreen extends Screen {
                     4.6f * layout.scale, RenderUtil.withAlpha(ACCENT, alpha),
                     FontWeight.SOLAR_ICONS);
         }
-        context.getMatrices().pop();
+        context.getMatrices().popMatrix();
     }
 
     private void renderFooterButton(DrawContext context, float x, float y, float width, float height,
                                     String label, String icon, boolean active, float hover,
                                     float alpha, float scale) {
         float grow = 1f + hover * 0.012f;
-        context.getMatrices().push();
-        context.getMatrices().translate(x + width * 0.5f, y + height * 0.5f, 0f);
-        context.getMatrices().scale(grow, grow, 1f);
-        context.getMatrices().translate(-(x + width * 0.5f), -(y + height * 0.5f), 0f);
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate(x + width * 0.5f, y + height * 0.5f);
+        context.getMatrices().scale(grow, grow);
+        context.getMatrices().translate(-(x + width * 0.5f), -(y + height * 0.5f));
         int base = active ? ACCENT : CARD;
         int hoverColor = active ? RenderUtil.lighten(ACCENT, 0.08f) : CARD_HOVER;
         RenderUtil.drawRoundedRect(context, x, y, width, height, 5f * scale,
@@ -260,7 +260,7 @@ public final class LanguagePickerScreen extends Screen {
         CustomFontRenderer.drawRightText(context, icon, x + width - 4f * scale,
                 iconY, iconSize,
                 RenderUtil.withAlpha(TEXT, alpha), FontWeight.SOLAR_ICONS);
-        context.getMatrices().pop();
+        context.getMatrices().popMatrix();
     }
 
     private void updateHover(Layout layout, float mouseX, float mouseY) {
@@ -298,7 +298,10 @@ public final class LanguagePickerScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(Click click, boolean doubled) {
+        double mouseX = click.x();
+        double mouseY = click.y();
+        int button = click.button();
         if (button != 0 || closing || applyingSelection) return true;
         float mx = ScreenScaleUtil.screenToVirtual(mouseX);
         float my = ScreenScaleUtil.screenToVirtual(mouseY);
@@ -441,12 +444,12 @@ public final class LanguagePickerScreen extends Screen {
 
     private static void renderScaled(DrawContext context, float x, float y, float width, float height,
                                      float scale, Runnable render) {
-        context.getMatrices().push();
-        context.getMatrices().translate(x + width * 0.5f, y + height * 0.5f, 0f);
-        context.getMatrices().scale(scale, scale, 1f);
-        context.getMatrices().translate(-(x + width * 0.5f), -(y + height * 0.5f), 0f);
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate(x + width * 0.5f, y + height * 0.5f);
+        context.getMatrices().scale(scale, scale);
+        context.getMatrices().translate(-(x + width * 0.5f), -(y + height * 0.5f));
         render.run();
-        context.getMatrices().pop();
+        context.getMatrices().popMatrix();
     }
 
     private static boolean inside(double mouseX, double mouseY, float x, float y, float width, float height) {

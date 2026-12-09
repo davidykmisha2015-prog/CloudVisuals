@@ -8,6 +8,7 @@ import fun.enoughvisuals.ui.clickgui.MenuScreen;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
 import fun.enoughvisuals.utils.font.SolarIcons;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.render.StencilUtil;
 import fun.enoughvisuals.utils.sound.EnoughSoundPlayer;
@@ -93,7 +94,7 @@ public final class EventsToolPage {
                 RenderUtil.withAlpha(MenuScreen.CARD_BG, 0.89f * pageAlpha));
         renderServerHeader(context, panelX, panelY, panelWidth, scale, pageAlpha);
 
-        context.draw();
+        GlBridge.flushGui();
         StencilUtil.enableScissor(cardsX, cardsY, cardsWidth, cardsHeight);
         if (events.isEmpty()) {
             renderEmpty(context, cardsX, cardsY, cardsWidth, cardsHeight,
@@ -110,7 +111,7 @@ public final class EventsToolPage {
                         mouseX, mouseY, pageAlpha * reveal);
             }
         }
-        context.draw();
+        GlBridge.flushGui();
         StencilUtil.disableScissor();
         renderScrollbar(context, panelX, cardsY, panelWidth, cardsHeight, pageAlpha);
     }
@@ -245,17 +246,17 @@ public final class EventsToolPage {
             float pressScale = 1f - 0.02f * pressed;
             float centerX = buttonX + actionSize * 0.5f;
             float centerY = buttonY + actionSize * 0.5f;
-            context.getMatrices().push();
-            context.getMatrices().translate(centerX, centerY, 0f);
-            context.getMatrices().scale(pressScale, pressScale, 1f);
-            context.getMatrices().translate(-centerX, -centerY, 0f);
+            context.getMatrices().pushMatrix();
+            context.getMatrices().translate(centerX, centerY);
+            context.getMatrices().scale(pressScale, pressScale);
+            context.getMatrices().translate(-centerX, -centerY);
             float iconSize = 16f * scale;
             CustomFontRenderer.drawCenteredText(context, actionIcon, centerX,
                     centeredTextY(buttonY, actionSize, iconSize, FontWeight.SOLAR_ICONS),
                     iconSize, RenderUtil.withAlpha(MenuScreen.TEXT_DARK,
                             (action == EventAction.CURRENT ? 0.78f : 0.90f + (actionHovered ? 0.10f : 0f)) * alpha),
                     FontWeight.SOLAR_ICONS);
-            context.getMatrices().pop();
+            context.getMatrices().popMatrix();
             if (action == EventAction.CONNECT || action == EventAction.WAYPOINT) {
                 actionBounds.put(item.key(), new Bounds(buttonX, buttonY, actionSize, actionSize));
             }
@@ -351,7 +352,10 @@ public final class EventsToolPage {
             Bounds bounds = actionBounds.get(item.key());
             if (bounds != null && bounds.contains(mouseX, mouseY)) {
                 pressTimes.put(item.key(), System.currentTimeMillis());
-                if (service.performAction(item)) EnoughSoundPlayer.playScroll();
+                EventAction action = service.actionFor(item);
+                if (service.performAction(item) && action != EventAction.WAYPOINT) {
+                    EnoughSoundPlayer.playScroll();
+                }
                 return true;
             }
         }

@@ -94,7 +94,7 @@ public final class InventoryLayoutManager {
         try {
             for (int slotId : slotIds()) {
                 ItemStack stack = player.playerScreenHandler.getSlot(slotId).getStack();
-                encoded.add(stack.isEmpty() ? "" : stack.toNbt(player.getRegistryManager()).toString());
+                encoded.add(stack.isEmpty() ? "" : encodeStack(stack, player.getRegistryManager()));
             }
         } catch (Exception exception) {
             return fail("Не удалось прочитать предметы");
@@ -396,10 +396,16 @@ public final class InventoryLayoutManager {
 
     private static String componentKey(ItemStack stack, ClientPlayerEntity player) {
         try {
-            return stack.copyWithCount(1).toNbt(player.getRegistryManager()).toString();
+            return encodeStack(stack.copyWithCount(1), player.getRegistryManager());
         } catch (Exception ignored) {
             return stack.getItem().toString();
         }
+    }
+
+    private static String encodeStack(ItemStack stack, net.minecraft.registry.RegistryWrapper.WrapperLookup registries) {
+        return ItemStack.CODEC.encodeStart(registries.getOps(net.minecraft.nbt.NbtOps.INSTANCE), stack)
+                .getOrThrow()
+                .toString();
     }
 
     private static boolean sameStack(ItemStack a, ItemStack b) {
@@ -445,7 +451,9 @@ public final class InventoryLayoutManager {
                 continue;
             }
             try {
-                result.add(ItemStack.fromNbt(client.world.getRegistryManager(), StringNbtReader.parse(encoded))
+                net.minecraft.nbt.NbtCompound compound = StringNbtReader.readCompound(encoded);
+                result.add(ItemStack.CODEC.parse(client.world.getRegistryManager().getOps(net.minecraft.nbt.NbtOps.INSTANCE), compound)
+                        .result()
                         .orElse(ItemStack.EMPTY));
             } catch (Exception ignored) {
                 result.add(ItemStack.EMPTY);

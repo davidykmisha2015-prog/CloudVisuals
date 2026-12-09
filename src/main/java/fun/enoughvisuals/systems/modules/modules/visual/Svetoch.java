@@ -1,23 +1,21 @@
 package fun.enoughvisuals.systems.modules.modules.visual;
 
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.modules.Module;
 import fun.enoughvisuals.systems.modules.api.Category;
 import fun.enoughvisuals.systems.modules.api.Register;
-import fun.enoughvisuals.systems.modules.modules.client.CustomTheme;
 import fun.enoughvisuals.systems.modules.settings.ColorSetting;
-import fun.enoughvisuals.systems.modules.settings.ModeSetting;
 import fun.enoughvisuals.systems.modules.settings.SliderSetting;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.BufferAllocator;
+import fun.enoughvisuals.utils.render.GlBridge;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Identifier;
-import net.minecraft.util.TriState;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.Heightmap;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -53,7 +51,6 @@ public class Svetoch extends Module {
 
     private final List<Particle> particles = new ArrayList<>();
     private final List<Particle> visible = new ArrayList<>();
-    private final BufferAllocator allocator = new BufferAllocator(1 << 16);
     private final Random random = new Random();
     private long lastFrameTime = System.nanoTime();
 
@@ -82,7 +79,7 @@ public class Svetoch extends Module {
         for (int i = 0; i < 3 && particles.size() < max; i++) {
             double rx = (random.nextDouble() * 2 - 1) * r;
             double rz = (random.nextDouble() * 2 - 1) * r;
-            Vec3d additional = mc.player.getPos().add(rx, 0, rz);
+            Vec3d additional = mc.player.getEntityPos().add(rx, 0, rz);
 
             BlockPos topPos = mc.world.getTopPosition(
                     Heightmap.Type.MOTION_BLOCKING,
@@ -118,10 +115,10 @@ public class Svetoch extends Module {
         float ticks = (float) Math.min((nanoNow - module.lastFrameTime) / 1_000_000_000.0, 0.1) * 60F;
         module.lastFrameTime = nanoNow;
 
-        MatrixStack matrices = context.matrixStack();
-        Vec3d cam = context.camera().getPos();
+        MatrixStack matrices = context.matrices();
+        Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
         Matrix4f base = matrices.peek().getPositionMatrix();
-        Quaternionf camRotation = context.camera().getRotation();
+        Quaternionf camRotation = mc.gameRenderer.getCamera().getRotation();
 
         float rotation = (now % 9000L) / 9000F * 360F;
         float rotXRad = (float) Math.toRadians(rotation * 0.5F);
@@ -132,8 +129,6 @@ public class Svetoch extends Module {
         int cb = baseColor & 0xFF;
 
         float size = module.cubeSize.get().floatValue();
-
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(module.allocator);
 
         module.visible.clear();
         Iterator<Particle> it = module.particles.iterator();
@@ -166,39 +161,51 @@ public class Svetoch extends Module {
 
         if (module.visible.isEmpty()) return;
 
-        VertexConsumer buf = immediate.getBuffer(FILL_LAYER);
+        GlStateManager._enableBlend();
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ZERO);
+        GlStateManager._disableCull();
+        GlStateManager._enableDepthTest();
+        GlStateManager._depthMask(false);
+
+        GlBridge.Batch fillBuf = GlBridge.Batch.posColor(GlBridge.MODE_QUADS);
         for (Particle p : module.visible) {
             int faceAlpha = (int) (p.alphaValue * 0.2F * 255);
             if (faceAlpha <= 0) continue;
             for (int[] face : FACES) {
                 for (int idx : face) {
                     float[] c = CORNERS[idx];
-                    buf.vertex(p.cubeMatrix, c[0] * size, c[1] * size, c[2] * size).color(cr, cg, cb, faceAlpha);
+                    fillBuf.vertex(p.cubeMatrix, c[0] * size, c[1] * size, c[2] * size).color(cr, cg, cb, faceAlpha);
                 }
             }
         }
+        fillBuf.drawWorld();
 
-        buf = immediate.getBuffer(LINE_LAYER);
+        GlBridge.Batch lineBuf = GlBridge.Batch.posColor(GL11.GL_LINES);
         for (Particle p : module.visible) {
             int edgeAlpha = (int) (p.alphaValue * 255);
             if (edgeAlpha <= 0) continue;
             for (int[] edge : EDGES) {
                 float[] a = CORNERS[edge[0]];
                 float[] b = CORNERS[edge[1]];
-                buf.vertex(p.cubeMatrix, a[0] * size, a[1] * size, a[2] * size).color(cr, cg, cb, edgeAlpha);
-                buf.vertex(p.cubeMatrix, b[0] * size, b[1] * size, b[2] * size).color(cr, cg, cb, edgeAlpha);
+                lineBuf.vertex(p.cubeMatrix, a[0] * size, a[1] * size, a[2] * size).color(cr, cg, cb, edgeAlpha);
+                lineBuf.vertex(p.cubeMatrix, b[0] * size, b[1] * size, b[2] * size).color(cr, cg, cb, edgeAlpha);
             }
         }
+        lineBuf.drawWorld();
 
-        buf = immediate.getBuffer(GLOW_LAYER_BIG);
+        GlBridge.Batch glowBuf = GlBridge.Batch.posTexColor(GlBridge.MODE_QUADS);
         for (Particle p : module.visible) {
-            drawGlow(buf, p.glowMatrix, cr, cg, cb, (int) (80 * p.alphaValue), size * 6);
+            drawGlow(glowBuf, p.glowMatrix, cr, cg, cb, (int) (80 * p.alphaValue), size * 6);
         }
+        glowBuf.drawWorld(GLOW_TEXTURE_BIG);
 
-        immediate.draw();
+        GlStateManager._depthMask(true);
+        GlStateManager._enableCull();
+        GlStateManager._disableBlend();
+        GlBridge.resetVanillaGlState();
     }
 
-    private static void drawGlow(VertexConsumer buf, Matrix4f m, int r, int g, int b, int alpha, float s) {
+    private static void drawGlow(GlBridge.Batch buf, Matrix4f m, int r, int g, int b, int alpha, float s) {
         if (alpha <= 0) return;
         buf.vertex(m, -s, -s, 0).texture(0, 1).color(r, g, b, alpha);
         buf.vertex(m, s, -s, 0).texture(1, 1).color(r, g, b, alpha);
@@ -274,53 +281,4 @@ public class Svetoch extends Module {
     }
 
     private static final Identifier GLOW_TEXTURE_BIG = Identifier.of("enough", "textures/particles/glow.png");
-
-    private static final RenderLayer FILL_LAYER = RenderLayer.of(
-            "svetoch_fill",
-            VertexFormats.POSITION_COLOR,
-            VertexFormat.DrawMode.QUADS,
-            1 << 13,
-            false,
-            true,
-            RenderLayer.MultiPhaseParameters.builder()
-                    .program(RenderPhase.POSITION_COLOR_PROGRAM)
-                    .transparency(RenderPhase.LIGHTNING_TRANSPARENCY)
-                    .cull(RenderPhase.DISABLE_CULLING)
-                    .depthTest(RenderPhase.LEQUAL_DEPTH_TEST)
-                    .writeMaskState(RenderPhase.COLOR_MASK)
-                    .build(false)
-    );
-
-    private static final RenderLayer LINE_LAYER = RenderLayer.of(
-            "svetoch_lines",
-            VertexFormats.POSITION_COLOR,
-            VertexFormat.DrawMode.DEBUG_LINES,
-            1 << 13,
-            false,
-            true,
-            RenderLayer.MultiPhaseParameters.builder()
-                    .program(RenderPhase.POSITION_COLOR_PROGRAM)
-                    .transparency(RenderPhase.LIGHTNING_TRANSPARENCY)
-                    .cull(RenderPhase.DISABLE_CULLING)
-                    .depthTest(RenderPhase.LEQUAL_DEPTH_TEST)
-                    .writeMaskState(RenderPhase.COLOR_MASK)
-                    .build(false)
-    );
-
-    private static final RenderLayer GLOW_LAYER_BIG = RenderLayer.of(
-            "svetoch_glow_big",
-            VertexFormats.POSITION_TEXTURE_COLOR,
-            VertexFormat.DrawMode.QUADS,
-            1 << 12,
-            false,
-            true,
-            RenderLayer.MultiPhaseParameters.builder()
-                    .texture(new RenderPhase.Texture(GLOW_TEXTURE_BIG, TriState.FALSE, false))
-                    .program(RenderPhase.POSITION_TEXTURE_COLOR_PROGRAM)
-                    .transparency(RenderPhase.LIGHTNING_TRANSPARENCY)
-                    .cull(RenderPhase.DISABLE_CULLING)
-                    .depthTest(RenderPhase.LEQUAL_DEPTH_TEST)
-                    .writeMaskState(RenderPhase.COLOR_MASK)
-                    .build(false)
-    );
 }

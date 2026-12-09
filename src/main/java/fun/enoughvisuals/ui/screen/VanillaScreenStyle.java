@@ -37,23 +37,7 @@ public final class VanillaScreenStyle {
     }
 
     public static boolean shouldStyleButton(ClickableWidget widget) {
-        if (shouldStyle()) return true;
-
-        Screen screen = MinecraftClient.getInstance().currentScreen;
-        if (!(screen instanceof SelectWorldScreen || screen instanceof MultiplayerScreen
-                || screen instanceof CreateWorldScreen || screen instanceof AddServerScreen)) {
-            return false;
-        }
-        if (widget.getY() < screen.height - 55) return false;
-        if (!(widget.getMessage().getContent() instanceof TranslatableTextContent content)) return false;
-
-        return switch (content.getKey()) {
-            case "selectWorld.select", "selectWorld.create", "selectWorld.edit", "selectWorld.delete",
-                    "selectWorld.recreate", "selectServer.select", "selectServer.add", "selectServer.direct",
-                    "selectServer.edit", "selectServer.delete", "selectServer.refresh", "addServer.add",
-                    "gui.back", "gui.cancel" -> true;
-            default -> false;
-        };
+        return shouldStyle();
     }
 
     public static void drawButton(DrawContext context, ClickableWidget widget, float alpha, float hover) {
@@ -61,7 +45,7 @@ public final class VanillaScreenStyle {
         try {
             drawButtonBody(context, widget, alpha, hover);
         } finally {
-            context.getMatrices().pop();
+            context.getMatrices().popMatrix();
         }
     }
 
@@ -72,7 +56,7 @@ public final class VanillaScreenStyle {
         float height = widget.getHeight();
         float opacity = alpha * (widget.active ? 1f : 0.46f);
 
-        context.getMatrices().push();
+        context.getMatrices().pushMatrix();
         RenderUtil.drawRoundedRect(context, x, y + 1f, width, height, 6f,
                 RenderUtil.withAlpha(0xFF000000, opacity * (0.18f + hover * 0.06f)));
         RenderUtil.drawRoundedRect(context, x, y, width, height, 6f,
@@ -94,7 +78,7 @@ public final class VanillaScreenStyle {
             CustomFontRenderer.drawCenteredText(context, icon.glyph, x + 10f, iconY, iconSize,
                     RenderUtil.withAlpha(RenderUtil.lerpColor(0xFFB9B3C7, TEXT, hover), opacity), icon.weight);
         }
-        context.getMatrices().pop();
+        context.getMatrices().popMatrix();
     }
 
     public static void drawSlider(DrawContext context, ClickableWidget widget, double value,
@@ -115,7 +99,7 @@ public final class VanillaScreenStyle {
                         RenderUtil.withAlpha(accent(), opacity * 0.96f));
             }
         } finally {
-            context.getMatrices().pop();
+            context.getMatrices().popMatrix();
         }
     }
 
@@ -123,10 +107,10 @@ public final class VanillaScreenStyle {
         float scale = 1f + hover * 0.026f;
         float centerX = widget.getX() + widget.getWidth() * 0.5f;
         float centerY = widget.getY() + widget.getHeight() * 0.5f;
-        context.getMatrices().push();
-        context.getMatrices().translate(centerX, centerY, 0f);
-        context.getMatrices().scale(scale, scale, 1f);
-        context.getMatrices().translate(-centerX, -centerY, 0f);
+        context.getMatrices().pushMatrix();
+        context.getMatrices().translate(centerX, centerY);
+        context.getMatrices().scale(scale, scale);
+        context.getMatrices().translate(-centerX, -centerY);
     }
 
     public static float animateHover(float current, boolean hovered, long elapsedNanos) {

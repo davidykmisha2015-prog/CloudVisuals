@@ -1,6 +1,5 @@
 package fun.enoughvisuals.ui.hud;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import fun.enoughvisuals.systems.hud.HudDesign;
 import fun.enoughvisuals.systems.hud.HudElement;
 import fun.enoughvisuals.systems.hud.HudListAnimator;
@@ -10,18 +9,21 @@ import fun.enoughvisuals.systems.modules.settings.SliderSetting;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
 import fun.enoughvisuals.utils.font.HudIcons;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.system.ClientLanguage;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.hud.InGameHud;
 import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.client.texture.Sprite;
 import net.minecraft.entity.effect.StatusEffectCategory;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
+import net.minecraft.util.Identifier;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -125,10 +127,10 @@ public final class EffectsHud extends HudElement {
             if (line.donate()) {
                 drawItem(ctx, line.stack(), x + 18f * u, rowY + 1f * u, 20f * u, rowAlpha);
             } else {
-                Sprite sprite = client.getStatusEffectSpriteManager().getSprite(line.effect().getEffectType());
-                if (sprite != null) {
-                    ctx.drawSpriteStretched(net.minecraft.client.render.RenderLayer::getGuiTextured,
-                            sprite, Math.round(x + 18f * u), Math.round(rowY + 1f * u),
+                Identifier effectTexture = InGameHud.getEffectTexture(line.effect().getEffectType());
+                if (effectTexture != null) {
+                    ctx.drawGuiTexture(RenderPipelines.GUI_TEXTURED,
+                            effectTexture, Math.round(x + 18f * u), Math.round(rowY + 1f * u),
                             Math.round(20f * u), Math.round(20f * u),
                             RenderUtil.withAlpha(0xFFFFFF, rowAlpha));
                 }
@@ -159,7 +161,7 @@ public final class EffectsHud extends HudElement {
                         semanticColor, FontWeight.MEDIUM);
             }
         }
-        ctx.draw();
+        GlBridge.flushGui();
         RenderUtil.disableScissor();
     }
 
@@ -174,14 +176,13 @@ public final class EffectsHud extends HudElement {
 
     private static void drawItem(DrawContext ctx, ItemStack stack, float x, float y,
                                  float size, float alpha) {
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(x, y, 0f);
-        ctx.getMatrices().scale(size / 16f, size / 16f, 1f);
-        RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
+        if (alpha <= 0.05f) return;
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().translate(x, y);
+        ctx.getMatrices().scale(size / 16f, size / 16f);
         ctx.drawItem(stack, 0, 0);
-        ctx.draw();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-        ctx.getMatrices().pop();
+        GlBridge.flushGui();
+        ctx.getMatrices().popMatrix();
     }
 
     private static void drawGradientText(DrawContext ctx, String text, float x, float y,

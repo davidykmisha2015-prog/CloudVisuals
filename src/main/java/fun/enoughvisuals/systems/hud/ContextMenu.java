@@ -25,12 +25,13 @@ public class ContextMenu {
     private enum View { NONE, ADD, SETTINGS }
 
     private static final float ADD_WIDTH = 112f;
-    private static final float SETTINGS_WIDTH = 122f;
+    private static final float SETTINGS_WIDTH = 132f;
     private static final float HEADER_H = 21f;
     private static final float FOOTER_H = 21f;
     private static final float PADDING = 5f;
     private static final float RADIUS = 9f;
     private static final float MAX_CONTENT_H = 116f;
+    private static final float MAX_SETTINGS_CONTENT_H = 188f;
     private static final float ADD_ROW_H = 17f;
     private static final float BOOL_ROW_H = 16f;
     private static final float MODE_HEADER_H = 14.5f;
@@ -114,12 +115,12 @@ public class ContextMenu {
         float scale = 0.92f + 0.08f * RenderUtil.easeOutBack(anim);
         float hudScale = HudElement.hudScale();
 
-        ctx.getMatrices().push();
-        ctx.getMatrices().scale(hudScale, hudScale, 1f);
+        ctx.getMatrices().pushMatrix();
+        ctx.getMatrices().scale(hudScale, hudScale);
         float previousScissorScale = HudElement.setActiveScissorScale(hudScale);
-        ctx.getMatrices().translate(panelX + panelW * 0.5f, panelY + panelH * 0.5f, 420f);
-        ctx.getMatrices().scale(scale, scale, 1f);
-        ctx.getMatrices().translate(-(panelX + panelW * 0.5f), -(panelY + panelH * 0.5f), 0f);
+        ctx.getMatrices().translate(panelX + panelW * 0.5f, panelY + panelH * 0.5f);
+        ctx.getMatrices().scale(scale, scale);
+        ctx.getMatrices().translate(-(panelX + panelW * 0.5f), -(panelY + panelH * 0.5f));
 
         GlassUtil.BLUR_OFFSET = CustomTheme.hudBlurLevel();
         GlassUtil.drawGlassPanel(ctx, panelX, panelY, panelW, panelH, RADIUS, CustomTheme.hudPanelTint(),
@@ -144,7 +145,7 @@ public class ContextMenu {
         if (view == View.SETTINGS) renderFooter(ctx, hudMx, hudMy, alpha);
 
         HudElement.setActiveScissorScale(previousScissorScale);
-        ctx.getMatrices().pop();
+        ctx.getMatrices().popMatrix();
     }
 
     public static boolean mouseClicked(float mx, float my, int button) {
@@ -213,7 +214,8 @@ public class ContextMenu {
             float bodyContent = getSettingsTotalHeight();
             boolean hasSettings = bodyContent > 0.5f;
             float totalContent = hasSettings ? bodyContent + PADDING * 2f : 0f;
-            contentH = hasSettings ? Math.min(MAX_CONTENT_H, totalContent) : 4f;
+            float maxSettingsH = Math.min(MAX_SETTINGS_CONTENT_H, Math.max(MAX_CONTENT_H, screenH - HEADER_H - FOOTER_H - 20f));
+            contentH = hasSettings ? Math.min(maxSettingsH, totalContent) : 4f;
             float footer = targetElement != null && targetElement.isRemovable() ? FOOTER_H : 0f;
             panelH = HEADER_H + contentH + footer;
             maxScroll = hasSettings ? Math.max(0f, totalContent - contentH) : 0f;

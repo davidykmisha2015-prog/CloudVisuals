@@ -1,22 +1,27 @@
 package fun.enoughvisuals.ui.clienttools;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import fun.enoughvisuals.systems.modules.modules.client.CustomTheme;
 import fun.enoughvisuals.systems.modules.modules.visual.MouseParticles;
 import fun.enoughvisuals.ui.clickgui.MenuScreen;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
 import fun.enoughvisuals.utils.font.SolarIcons;
+import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.render.StencilUtil;
 import fun.enoughvisuals.utils.render.blur.GlassUtil;
 import fun.enoughvisuals.utils.sound.EnoughSoundPlayer;
 import fun.enoughvisuals.utils.system.ClientLanguage;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.input.CharInput;
+import net.minecraft.client.input.KeyInput;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -131,10 +136,10 @@ public abstract class ClientToolScreen extends Screen {
             GlassUtil.skipFrame();
         }
 
-        RenderSystem.disableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        GlStateManager._disableDepthTest();
+        GlStateManager._depthMask(false);
+        GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
         long now = System.currentTimeMillis();
         float progress = getProgress(now);
@@ -142,7 +147,7 @@ public abstract class ClientToolScreen extends Screen {
             if (client != null && client.currentScreen == this) {
                 client.setScreen(parentScreen == this ? null : parentScreen);
             }
-            RenderSystem.depthMask(true);
+            GlStateManager._depthMask(true);
             return;
         }
 
@@ -155,7 +160,7 @@ public abstract class ClientToolScreen extends Screen {
         ensureSelection(rows);
 
         drawPanel(ctx, layout, rows, mouseX, mouseY, alpha, scale);
-        RenderSystem.depthMask(true);
+        GlStateManager._depthMask(true);
         StencilUtil.resetRenderState();
         MouseParticles.renderScreen(ctx, mouseX, mouseY, delta);
     }
@@ -254,7 +259,7 @@ public abstract class ClientToolScreen extends Screen {
             return;
         }
 
-        ctx.draw();
+        GlBridge.flushGui();
         StencilUtil.enableScissor(l.listX, l.listY + 4f * l.scale, l.listW, l.listH - 8f * l.scale);
         float y = l.listY + 4f * l.scale + scrollOffset;
         for (ToolRow row : rows) {
@@ -263,7 +268,7 @@ public abstract class ClientToolScreen extends Screen {
             }
             y += ROW_H * l.scale;
         }
-        ctx.draw();
+        GlBridge.flushGui();
         StencilUtil.disableScissor();
     }
 
@@ -403,13 +408,13 @@ public abstract class ClientToolScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button != 0 || closing) {
+    public boolean mouseClicked(Click click, boolean doubled) {
+        if (click.button() != 0 || closing) {
             return true;
         }
         Layout l = layout(resolveScale(), 1f);
-        float mx = (float) mouseX;
-        float my = (float) mouseY;
+        float mx = (float) click.x();
+        float my = (float) click.y();
 
         float searchW = 145f * l.scale;
         float searchH = 17f * l.scale;
@@ -454,7 +459,8 @@ public abstract class ClientToolScreen extends Screen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    public boolean keyPressed(KeyInput input) {
+        int keyCode = input.key();
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             startClosing();
             return true;
@@ -466,7 +472,8 @@ public abstract class ClientToolScreen extends Screen {
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(CharInput input) {
+        char chr = (char) input.codepoint();
         if (focusedBox != null && !Character.isISOControl(chr)) {
             focusedBox.insert(chr);
             return true;

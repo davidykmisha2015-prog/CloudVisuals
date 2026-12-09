@@ -55,7 +55,7 @@ public class ItemSwap extends Module {
         if (hotbar.isPresent()) {
             // Предмет в хотбаре — пошаговый свап
             targetHotbarSlot = hotbar.get();
-            originalHotbarSlot = mc.player.getInventory().selectedSlot;
+            originalHotbarSlot = mc.player.getInventory().getSelectedSlot();
             swapStep = 0;
             swapDelay = 2;
             return;
@@ -115,7 +115,7 @@ public class ItemSwap extends Module {
             switch (swapStep) {
                 case 0:
                     // Шаг 1: переключиться на слот с предметом
-                    mc.player.getInventory().selectedSlot = targetHotbarSlot;
+                    mc.player.getInventory().setSelectedSlot(targetHotbarSlot);
                     swapStep = 1;
                     swapDelay = 2;
                     break;
@@ -131,7 +131,7 @@ public class ItemSwap extends Module {
                     break;
                 case 2:
                     // Шаг 3: вернуть оригинальный слот
-                    mc.player.getInventory().selectedSlot = originalHotbarSlot;
+                    mc.player.getInventory().setSelectedSlot(originalHotbarSlot);
                     swapStep = -1;
                     break;
             }
@@ -153,8 +153,7 @@ public class ItemSwap extends Module {
 
     private void stopMovement() {
         if (mc.player == null || mc.player.input == null) return;
-        mc.player.input.movementForward = 0;
-        mc.player.input.movementSideways = 0;
+        mc.player.input.playerInput = net.minecraft.util.PlayerInput.DEFAULT;
     }
 
     private static Predicate<ItemStack> predicateForName(String name) {
