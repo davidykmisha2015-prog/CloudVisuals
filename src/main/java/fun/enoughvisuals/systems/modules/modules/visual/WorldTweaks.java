@@ -48,10 +48,51 @@ public class WorldTweaks extends Module {
     public final ColorSetting skyColor = (ColorSetting) add(new ColorSetting("Цвет неба", "sky_color", "Отдельный цвет неба", 0xFF521057))
             .visibleWhen(customSkyColor::get);
 
+    // Zero-allocation cached render uniforms (updated only on setting change)
+    private final Vector4f cachedFogColor = new Vector4f();
+    private final Vector4f cachedSkyColor = new Vector4f();
+    private int cachedSkyColorArgb = 0xFF521057;
+    private long cachedTimeOfDay = 6000L;
+    private float cachedFogEnd = 75f;
+    private float cachedFogStart = 37.5f;
+    private float cachedRainGradient = -1f;
+    private float cachedThunderGradient = -1f;
+    private boolean cachedCancelWeather;
+
     public WorldTweaks() {
         INSTANCE = this;
         weather.visibleWhen(customWeather::get);
         weatherPower.visibleWhen(() -> customWeather.get() && !weather.is("Ясно"));
+
+        time.onChange((o, n) -> refreshCachedValues());
+        weather.onChange((o, n) -> refreshCachedValues());
+        weatherPower.onChange((o, n) -> refreshCachedValues());
+        fogColor.onChange((o, n) -> refreshCachedValues());
+        fogDistance.onChange((o, n) -> refreshCachedValues());
+        fogDensity.onChange((o, n) -> refreshCachedValues());
+        skyColor.onChange((o, n) -> refreshCachedValues());
+        refreshCachedValues();
+    }
+
+    private void refreshCachedValues() {
+        cachedTimeOfDay = Math.floorMod(Math.round((time.get() - 6.0) * 1000.0), 24000L);
+        cachedFogEnd = Math.max(1.0f, fogDistance.get().floatValue());
+        cachedFogStart = cachedFogEnd * (1.0f - fogDensity.get().floatValue());
+
+        int fc = fogColor.get();
+        cachedFogColor.set(((fc >> 16) & 0xFF) / 255f, ((fc >> 8) & 0xFF) / 255f, (fc & 0xFF) / 255f, 1f);
+
+        int sc = skyColor.get();
+        cachedSkyColorArgb = 0xFF000000 | (sc & 0x00FFFFFF);
+        cachedSkyColor.set(((sc >> 16) & 0xFF) / 255f, ((sc >> 8) & 0xFF) / 255f, (sc & 0xFF) / 255f, 1f);
+
+        boolean clear = weather.is("Ясно");
+        boolean rain = weather.is("Дождь");
+        boolean thunder = weather.is("Гроза");
+        float power = weatherPower.get().floatValue();
+        cachedCancelWeather = clear;
+        cachedRainGradient = clear ? 0f : (rain || thunder ? power : -1f);
+        cachedThunderGradient = thunder ? power : (clear || rain ? 0f : -1f);
     }
 
     public static WorldTweaks active() {
@@ -63,7 +104,7 @@ public class WorldTweaks extends Module {
     }
 
     public boolean shouldCancelWeatherRender() {
-        return weather.is("Ясно");
+        return cachedCancelWeather;
     }
 
     public boolean shouldRain() {
@@ -71,19 +112,15 @@ public class WorldTweaks extends Module {
     }
 
     public float rainGradient() {
-        if (weather.is("Ясно")) return 0f;
-        if (weather.is("Дождь") || weather.is("Гроза")) return weatherPower.get().floatValue();
-        return -1f;
+        return cachedRainGradient;
     }
 
     public float thunderGradient() {
-        if (weather.is("Гроза")) return weatherPower.get().floatValue();
-        if (weather.is("Ясно") || weather.is("Дождь")) return 0f;
-        return -1f;
+        return cachedThunderGradient;
     }
 
     public long timeOfDay() {
-        return Math.floorMod(Math.round((time.get() - 6.0) * 1000.0), 24000L);
+        return cachedTimeOfDay;
     }
 
     public boolean overridesTime() {
@@ -108,12 +145,11 @@ public class WorldTweaks extends Module {
     }
 
     public float fogEnd() {
-        return Math.max(1.0f, fogDistance.get().floatValue());
+        return cachedFogEnd;
     }
 
     public float fogStart() {
-        float end = fogEnd();
-        return end * (1.0f - fogDensity.get().floatValue());
+        return cachedFogStart;
     }
 
     public boolean affectsSkyFog() {
@@ -121,27 +157,15 @@ public class WorldTweaks extends Module {
     }
 
     public Vector4f fogColorVector() {
-        int color = fogColor.get();
-        return new Vector4f(
-                ((color >> 16) & 0xFF) / 255f,
-                ((color >> 8) & 0xFF) / 255f,
-                (color & 0xFF) / 255f,
-                1f
-        );
+        return new Vector4f(cachedFogColor);
     }
 
     public int skyColorArgb() {
-        return 0xFF000000 | (skyColor.get() & 0x00FFFFFF);
+        return cachedSkyColorArgb;
     }
 
     public Vector4f skyColorVector() {
-        int color = skyColor.get();
-        return new Vector4f(
-                ((color >> 16) & 0xFF) / 255f,
-                ((color >> 8) & 0xFF) / 255f,
-                (color & 0xFF) / 255f,
-                1f
-        );
+        return new Vector4f(cachedSkyColor);
     }
 
     public boolean overridesSkyColor() {

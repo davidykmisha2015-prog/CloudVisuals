@@ -44,9 +44,16 @@ public final class GlBridge {
 
     private static final Matrix4f WORLD_VIEW = new Matrix4f();
     private static final Matrix4f WORLD_PROJECTION = new Matrix4f();
+    private static final Matrix4f WORLD_MVP = new Matrix4f();
+    private static final Matrix4f GUI_PROJ = new Matrix4f();
+    private static float lastGuiW = -1f;
+    private static float lastGuiH = -1f;
     private static final FloatBuffer MAT_BUF = BufferUtils.createFloatBuffer(16);
 
     private static boolean flushingGui;
+    private static boolean inWorldPass;
+    private static boolean worldPassDirty;
+    private static float worldPassGameTime;
 
     private static int posColorProgram;
     private static int posColorMvpLoc = -1;
@@ -56,6 +63,7 @@ public final class GlBridge {
 
     private static int batchVao;
     private static int batchVbo;
+    private static int batchVboCapacityBytes;
     private static int linearClampSampler;
     private static int nearestClampSampler;
     private static FloatBuffer batchFloatBuf = BufferUtils.createFloatBuffer(16384);
@@ -86,6 +94,45 @@ public final class GlBridge {
     public static void captureWorldMatrices(Matrix4f positionMatrix, Matrix4f projectionMatrix) {
         if (positionMatrix != null) WORLD_VIEW.set(positionMatrix);
         if (projectionMatrix != null) WORLD_PROJECTION.set(projectionMatrix);
+        WORLD_MVP.set(WORLD_PROJECTION).mul(WORLD_VIEW);
+    }
+
+    public static void beginWorldPass() {
+        inWorldPass = true;
+        worldPassDirty = false;
+        worldPassGameTime = (System.currentTimeMillis() % 1_200_000L) / 1_200_000.0f;
+    }
+
+    public static void endWorldPass() {
+        boolean dirty = worldPassDirty;
+        inWorldPass = false;
+        worldPassDirty = false;
+        if (dirty) {
+            GL20.glDisableVertexAttribArray(3);
+            GL20.glDisableVertexAttribArray(2);
+            resetVanillaGlState();
+        }
+    }
+
+    private static void ensureWorldFramebufferBound() {
+        if (inWorldPass) {
+            if (!worldPassDirty) {
+                bindMainFramebuffer();
+                worldPassDirty = true;
+            }
+        } else {
+            bindMainFramebuffer();
+        }
+    }
+
+    private static void uploadBatchVbo(int floatCount) {
+        int bytesNeeded = floatCount * Float.BYTES;
+        if (bytesNeeded > batchVboCapacityBytes) {
+            int nextBytes = Math.max(bytesNeeded, Math.max(65536, batchVboCapacityBytes * 2));
+            GL15.glBufferData(GL15.GL_ARRAY_BUFFER, nextBytes, GL15.GL_STREAM_DRAW);
+            batchVboCapacityBytes = nextBytes;
+        }
+        GL15.glBufferSubData(GL15.GL_ARRAY_BUFFER, 0L, batchFloatBuf);
     }
 
     public static Matrix4f worldViewMatrix() {
@@ -96,11 +143,20 @@ public final class GlBridge {
         return WORLD_PROJECTION;
     }
 
+    public static Matrix4f worldMvpMatrix() {
+        return WORLD_MVP;
+    }
+
     public static Matrix4f guiProjectionMatrix() {
         MinecraftClient mc = MinecraftClient.getInstance();
         float w = Math.max(1f, mc.getWindow().getScaledWidth());
         float h = Math.max(1f, mc.getWindow().getScaledHeight());
-        return new Matrix4f().setOrtho(0f, w, h, 0f, -1000f, 3000f);
+        if (w != lastGuiW || h != lastGuiH) {
+            lastGuiW = w;
+            lastGuiH = h;
+            GUI_PROJ.setOrtho(0f, w, h, 0f, -1000f, 3000f);
+        }
+        return GUI_PROJ;
     }
 
     public static Matrix4f matrix3x2To4f(Matrix3x2fc m) {
@@ -539,12 +595,15 @@ public final class GlBridge {
 
         public void drawWorld(int glTextureId) {
             if (count == 0) return;
-            Matrix4f mvp = new Matrix4f(WORLD_PROJECTION).mul(WORLD_VIEW);
-            bindMainFramebuffer();
-            drawWithMvp(mvp, glTextureId);
+            ensureWorldFramebufferBound();
+            drawWithMvp(WORLD_MVP, glTextureId, inWorldPass);
         }
 
         public void drawWithMvp(Matrix4f mvp, int glTextureId) {
+            drawWithMvp(mvp, glTextureId, false);
+        }
+
+        private void drawWithMvp(Matrix4f mvp, int glTextureId, boolean deferReset) {
             if (count == 0) return;
             ensureBatchShaders();
             int strideFloats = textured ? 9 : 7;
@@ -559,7 +618,7 @@ public final class GlBridge {
 
             GlStateManager._glBindVertexArray(batchVao);
             GlStateManager._glBindBuffer(GL15.GL_ARRAY_BUFFER, batchVbo);
-            GL15.glBufferData(GL15.GL_ARRAY_BUFFER, batchFloatBuf, GL15.GL_STREAM_DRAW);
+            uploadBatchVbo(count);
 
             if (textured) {
                 GL20.glEnableVertexAttribArray(0);
@@ -568,6 +627,7 @@ public final class GlBridge {
                 GL20.glVertexAttribPointer(1, 2, GL11.GL_FLOAT, false, strideBytes, 3L * Float.BYTES);
                 GL20.glEnableVertexAttribArray(2);
                 GL20.glVertexAttribPointer(2, 4, GL11.GL_FLOAT, false, strideBytes, 5L * Float.BYTES);
+                GL20.glDisableVertexAttribArray(3);
 
                 GlStateManager._glUseProgram(posTexColorProgram);
                 uploadMatrix4f(posTexColorMvpLoc, mvp);
@@ -579,13 +639,14 @@ public final class GlBridge {
                 GL20.glEnableVertexAttribArray(1);
                 GL20.glVertexAttribPointer(1, 4, GL11.GL_FLOAT, false, strideBytes, 3L * Float.BYTES);
                 GL20.glDisableVertexAttribArray(2);
+                GL20.glDisableVertexAttribArray(3);
 
                 GlStateManager._glUseProgram(posColorProgram);
                 uploadMatrix4f(posColorMvpLoc, mvp);
             }
 
             GL11.glDrawArrays(glMode, 0, vertexCount);
-            resetVanillaGlState();
+            if (!deferReset) resetVanillaGlState();
         }
     }
 
@@ -742,19 +803,20 @@ public final class GlBridge {
         }
 
         public void drawWorld(WorldShaderProgram shader, int glTextureId, boolean nearest) {
-            drawWithMatrices(shader, WORLD_VIEW, WORLD_PROJECTION, glTextureId, nearest);
+            drawWithMatrices(shader, WORLD_VIEW, WORLD_PROJECTION, glTextureId, nearest, true);
         }
 
         public void drawGui(WorldShaderProgram shader, Matrix4f modelView, int glTextureId, boolean nearest) {
             flushGui();
-            drawWithMatrices(shader, modelView, guiProjectionMatrix(), glTextureId, nearest);
+            drawWithMatrices(shader, modelView, guiProjectionMatrix(), glTextureId, nearest, false);
         }
 
         private void drawWithMatrices(WorldShaderProgram shader, Matrix4f modelView, Matrix4f projection,
-                                      int glTextureId, boolean nearest) {
+                                      int glTextureId, boolean nearest, boolean worldPass) {
             if (count == 0 || shader == null || !shader.ensureReady()) return;
             ensureBatchShaders();
-            bindMainFramebuffer();
+            if (worldPass) ensureWorldFramebufferBound();
+            else bindMainFramebuffer();
 
             int strideBytes = STRIDE * Float.BYTES;
             int vertexCount = count / STRIDE;
@@ -767,7 +829,7 @@ public final class GlBridge {
 
             GlStateManager._glBindVertexArray(batchVao);
             GlStateManager._glBindBuffer(GL15.GL_ARRAY_BUFFER, batchVbo);
-            GL15.glBufferData(GL15.GL_ARRAY_BUFFER, batchFloatBuf, GL15.GL_STREAM_DRAW);
+            uploadBatchVbo(count);
 
             GL20.glEnableVertexAttribArray(0);
             GL20.glVertexAttribPointer(0, 3, GL11.GL_FLOAT, false, strideBytes, 0L);
@@ -782,7 +844,9 @@ public final class GlBridge {
             uploadMatrix4f(shader.modelViewMatLoc, modelView);
             uploadMatrix4f(shader.projMatLoc, projection);
             if (shader.gameTimeLoc >= 0) {
-                float gameTime = (System.currentTimeMillis() % 1_200_000L) / 1_200_000.0f;
+                float gameTime = (worldPass && inWorldPass)
+                        ? worldPassGameTime
+                        : (System.currentTimeMillis() % 1_200_000L) / 1_200_000.0f;
                 GL20.glUniform1f(shader.gameTimeLoc, gameTime);
             }
             if (shader.colorModulatorLoc >= 0) {
@@ -796,9 +860,11 @@ public final class GlBridge {
 
             GL11.glDrawArrays(glMode, 0, vertexCount);
 
-            GL20.glDisableVertexAttribArray(3);
-            GL20.glDisableVertexAttribArray(2);
-            resetVanillaGlState();
+            if (!worldPass || !inWorldPass) {
+                GL20.glDisableVertexAttribArray(3);
+                GL20.glDisableVertexAttribArray(2);
+                resetVanillaGlState();
+            }
         }
     }
 

@@ -18,6 +18,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -94,10 +96,16 @@ public final class MenuBackgroundManager {
                 Path file = cacheDir(client).resolve(entry.id() + ".png");
                 if (!Files.isRegularFile(file) || Files.size(file) == 0L) download(entry, file);
                 progress = 0.92f;
+                NativeImage image;
                 try (InputStream input = Files.newInputStream(file)) {
-                    NativeImage image = NativeImage.read(input);
-                    client.execute(() -> register(client, entry, image));
+                    image = NativeImage.read(input);
+                } catch (Exception decodeFailure) {
+                    // Corrupted cached file: remove it so the next attempt can re-download cleanly.
+                    Files.deleteIfExists(file);
+                    CACHED.remove(entry.id());
+                    throw decodeFailure;
                 }
+                client.execute(() -> register(client, entry, image));
             } catch (Exception ex) {
                 loading = false;
                 pending = null;
@@ -117,21 +125,30 @@ public final class MenuBackgroundManager {
         if (response.statusCode() / 100 != 2) throw new IllegalStateException("HTTP " + response.statusCode());
         long expected = response.headers().firstValueAsLong("Content-Length").orElse(-1L);
         if (expected > MAX_DOWNLOAD_BYTES) throw new IllegalStateException("Background is too large");
-        try (InputStream in = response.body(); var out = Files.newOutputStream(temporary)) {
-            byte[] buffer = new byte[32 * 1024];
-            long received = 0L;
-            for (int read; (read = in.read(buffer)) >= 0;) {
-                received += read;
-                if (received > MAX_DOWNLOAD_BYTES) throw new IllegalStateException("Background is too large");
-                out.write(buffer, 0, read);
-                progress = expected > 0 ? Math.min(0.88f, 0.08f + received / (float) expected * 0.80f) : 0.35f;
+        try {
+            try (InputStream in = response.body(); var out = Files.newOutputStream(temporary)) {
+                byte[] buffer = new byte[32 * 1024];
+                long received = 0L;
+                for (int read; (read = in.read(buffer)) >= 0;) {
+                    received += read;
+                    if (received > MAX_DOWNLOAD_BYTES) throw new IllegalStateException("Background is too large");
+                    out.write(buffer, 0, read);
+                    progress = expected > 0 ? Math.min(0.88f, 0.08f + received / (float) expected * 0.80f) : 0.35f;
+                }
             }
-        } catch (Exception ex) {
+            moveWithFallback(temporary, target);
+            CACHED.put(entry.id(), true);
+        } finally {
             Files.deleteIfExists(temporary);
-            throw ex;
         }
-        Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        CACHED.put(entry.id(), true);
+    }
+
+    static void moveWithFallback(Path source, Path target) throws Exception {
+        try {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException | AccessDeniedException ignored) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     private static void register(MinecraftClient client, Entry entry, NativeImage image) {

@@ -1,5 +1,7 @@
 package fun.enoughvisuals.mixins.minecraft.client.render.entity;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import fun.enoughvisuals.systems.modules.modules.visual.ItemPhysics;
 import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.ItemEntityRenderer;
@@ -7,34 +9,28 @@ import net.minecraft.client.render.entity.state.ItemEntityRenderState;
 import net.minecraft.client.render.state.CameraRenderState;
 import net.minecraft.client.util.math.MatrixStack;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ItemEntityRenderer.class)
 public class ItemEntityRendererMixin {
 
-    @Unique
-    private boolean enoughvisuals$itemPhysicsPushed;
-
-    @Inject(method = "render(Lnet/minecraft/client/render/entity/state/ItemEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V", at = @At("HEAD"))
-    private void enoughvisuals$applyItemPhysics(ItemEntityRenderState state, MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState cameraState, CallbackInfo ci) {
+    @WrapMethod(method = "render(Lnet/minecraft/client/render/entity/state/ItemEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V")
+    private void enoughvisuals$wrapItemPhysics(ItemEntityRenderState state, MatrixStack matrices,
+                                               OrderedRenderCommandQueue queue, CameraRenderState cameraState,
+                                               Operation<Void> original) {
         ItemPhysics itemPhysics = ItemPhysics.INSTANCE;
-        if (itemPhysics == null || !itemPhysics.isEnabled()) return;
+        if (itemPhysics == null || !itemPhysics.isEnabled()) {
+            original.call(state, matrices, queue, cameraState);
+            return;
+        }
 
         state.age = 0.0f;
         state.uniqueOffset = 0.0f;
         matrices.push();
-        itemPhysics.applyTransform(matrices);
-        enoughvisuals$itemPhysicsPushed = true;
-    }
-
-    @Inject(method = "render(Lnet/minecraft/client/render/entity/state/ItemEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V", at = @At("RETURN"))
-    private void enoughvisuals$popItemPhysics(ItemEntityRenderState state, MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState cameraState, CallbackInfo ci) {
-        if (!enoughvisuals$itemPhysicsPushed) return;
-
-        enoughvisuals$itemPhysicsPushed = false;
-        matrices.pop();
+        try {
+            itemPhysics.applyTransform(matrices);
+            original.call(state, matrices, queue, cameraState);
+        } finally {
+            matrices.pop();
+        }
     }
 }

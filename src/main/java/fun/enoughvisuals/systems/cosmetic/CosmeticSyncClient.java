@@ -15,10 +15,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -51,8 +51,11 @@ public final class CosmeticSyncClient {
         return t;
     });
 
-    private static final Map<String, RemoteLoadout> BY_UUID = new ConcurrentHashMap<>();
-    private static final Map<String, RemoteLoadout> BY_NAME = new ConcurrentHashMap<>();
+    private record SyncSnapshot(Map<String, RemoteLoadout> byUuid, Map<String, RemoteLoadout> byName) {
+        static final SyncSnapshot EMPTY = new SyncSnapshot(Map.of(), Map.of());
+    }
+
+    private static volatile SyncSnapshot snapshot = SyncSnapshot.EMPTY;
 
     private static volatile boolean active;
     private static volatile String serverUrl = "http://127.0.0.1:8765";
@@ -81,8 +84,7 @@ public final class CosmeticSyncClient {
         serverUrl = nextUrl;
         room = nextRoom;
         if (active && changed) {
-            BY_UUID.clear();
-            BY_NAME.clear();
+            snapshot = SyncSnapshot.EMPTY;
             onlineCount = 0;
             pushNow();
         }
@@ -97,8 +99,7 @@ public final class CosmeticSyncClient {
             pollTask.cancel(false);
             pollTask = null;
         }
-        BY_UUID.clear();
-        BY_NAME.clear();
+        snapshot = SyncSnapshot.EMPTY;
         if (wasActive) {
             String urlSnapshot = serverUrl;
             String roomSnapshot = room;
@@ -125,14 +126,15 @@ public final class CosmeticSyncClient {
 
     public static RemoteLoadout loadoutFor(AbstractClientPlayerEntity player) {
         if (!active || player == null) return null;
+        SyncSnapshot current = snapshot;
         UUID uuid = player.getUuid();
         if (uuid != null) {
-            RemoteLoadout byUuid = BY_UUID.get(uuid.toString().toLowerCase(Locale.ROOT));
+            RemoteLoadout byUuid = current.byUuid().get(uuid.toString().toLowerCase(Locale.ROOT));
             if (byUuid != null) return byUuid;
         }
         String name = player.getName() != null ? player.getName().getString() : null;
         if (name != null && !name.isEmpty()) {
-            return BY_NAME.get(name.toLowerCase(Locale.ROOT));
+            return current.byName().get(name.toLowerCase(Locale.ROOT));
         }
         return null;
     }
@@ -218,8 +220,8 @@ public final class CosmeticSyncClient {
                     : null;
             if (players == null) return;
 
-            Map<String, RemoteLoadout> nextUuid = new ConcurrentHashMap<>();
-            Map<String, RemoteLoadout> nextName = new ConcurrentHashMap<>();
+            Map<String, RemoteLoadout> nextUuid = new HashMap<>();
+            Map<String, RemoteLoadout> nextName = new HashMap<>();
             String selfUuidLow = selfUuid.toLowerCase(Locale.ROOT);
             String selfNameLow = selfName.toLowerCase(Locale.ROOT);
             int total = 0;
@@ -241,12 +243,11 @@ public final class CosmeticSyncClient {
                 }
             }
 
-            BY_UUID.clear();
-            BY_UUID.putAll(nextUuid);
-            BY_NAME.clear();
-            BY_NAME.putAll(nextName);
-            onlineCount = total;
-            statusText = "Online (" + total + ")";
+            if (active) {
+                snapshot = new SyncSnapshot(Map.copyOf(nextUuid), Map.copyOf(nextName));
+                onlineCount = total;
+                statusText = "Online (" + total + ")";
+            }
         } catch (Exception ignored) {
         }
     }

@@ -1,6 +1,7 @@
 package fun.enoughvisuals.mixins.minecraft.client.network;
 
 import fun.enoughvisuals.systems.modules.modules.utils.PvPSave;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.network.packet.s2c.play.EntityDamageS2CPacket;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,12 +14,15 @@ public abstract class ClientPlayNetworkHandlerPvPSaveMixin {
 
     @Inject(method = "onEntityDamage", at = @At("HEAD"))
     private void enough$confirmPlayerDamage(EntityDamageS2CPacket packet, CallbackInfo ci) {
+        if (packet == null) return;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null || !mc.isOnThread() || mc.player == null || mc.world == null) return;
         PvPSave.confirmDamage(packet.entityId(), packet.sourceCauseId());
     }
 
     @Inject(method = "sendChatCommand", at = @At("HEAD"), cancellable = true)
     private void enough$protectPvPCommand(String command, CallbackInfo ci) {
-        if (PvPSave.blockCommand(command)) {
+        if (command != null && PvPSave.blockCommand(command)) {
             ci.cancel();
         }
     }

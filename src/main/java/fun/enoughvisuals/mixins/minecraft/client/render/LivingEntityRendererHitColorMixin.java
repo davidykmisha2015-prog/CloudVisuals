@@ -1,5 +1,6 @@
 package fun.enoughvisuals.mixins.minecraft.client.render;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import fun.enoughvisuals.systems.modules.modules.visual.HitColor;
@@ -17,8 +18,6 @@ import net.minecraft.util.Identifier;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(LivingEntityRenderer.class)
 public class LivingEntityRendererHitColorMixin {
@@ -29,22 +28,23 @@ public class LivingEntityRendererHitColorMixin {
     @Unique
     private boolean enough$hitColorHurt = false;
 
-    @Inject(
-            method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V",
-            at = @At("HEAD")
+    @WrapMethod(
+            method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V"
     )
-    private void enough$hitColorCaptureState(LivingEntityRenderState state, MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState cameraState, CallbackInfo ci) {
-        enough$hitColorHurt = state.hurt;
-        HitColor.setEntityHurt(state.hurt);
-    }
-
-    @Inject(
-            method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V",
-            at = @At("RETURN")
-    )
-    private void enough$hitColorClearState(LivingEntityRenderState state, MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState cameraState, CallbackInfo ci) {
-        enough$hitColorHurt = false;
-        HitColor.setEntityHurt(false);
+    private void enough$hitColorWrapRender(LivingEntityRenderState state, MatrixStack matrices,
+                                           OrderedRenderCommandQueue queue, CameraRenderState cameraState,
+                                           Operation<Void> original) {
+        boolean prevLocalHurt = enough$hitColorHurt;
+        boolean prevGlobalHurt = HitColor.isEntityHurt();
+        boolean hurt = state != null && state.hurt;
+        enough$hitColorHurt = hurt;
+        HitColor.setEntityHurt(hurt);
+        try {
+            original.call(state, matrices, queue, cameraState);
+        } finally {
+            enough$hitColorHurt = prevLocalHurt;
+            HitColor.setEntityHurt(prevGlobalHurt);
+        }
     }
 
     @WrapOperation(

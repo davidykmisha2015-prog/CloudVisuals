@@ -1,8 +1,7 @@
 package fun.enoughvisuals.mixins.minecraft.client.render;
 
-import fun.enoughvisuals.systems.cosmetic.CosmeticWorldRenderer;
 import fun.enoughvisuals.systems.modules.modules.utils.CustomSphereSkin;
-import fun.enoughvisuals.systems.modules.modules.visual.ChinaHat;
+import fun.enoughvisuals.utils.render.WorldRenderEngine;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.LivingEntityRenderer;
@@ -73,12 +72,7 @@ public class LivingEntityRendererMixin {
     ) {
         if (state instanceof PlayerEntityRenderState playerState
                 && this.model instanceof PlayerEntityModel playerModel) {
-            if (ChinaHat.isCapturingWorld()) {
-                ChinaHat.capturePlayerHead(playerState, playerModel, matrices);
-            }
-            if (CosmeticWorldRenderer.isCapturingWorld()) {
-                CosmeticWorldRenderer.capturePlayerTransforms(playerState, playerModel, matrices);
-            }
+            WorldRenderEngine.capturePlayerPose(playerState, playerModel, matrices);
         }
     }
 

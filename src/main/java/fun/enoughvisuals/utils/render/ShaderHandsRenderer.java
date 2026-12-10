@@ -115,6 +115,9 @@ public final class ShaderHandsRenderer {
     public static void beginHudFrame() {
         beforeCaptured = false;
         afterCaptured = false;
+        if (!handEffectsActive() && (beforeHands != null || glassBlurHorizontal != null)) {
+            reset();
+        }
     }
 
     public static void captureBeforeHands() {
@@ -165,7 +168,7 @@ public final class ShaderHandsRenderer {
         MinecraftClient mc = MinecraftClient.getInstance();
         int screenWidth = mc.getWindow().getScaledWidth();
         int screenHeight = mc.getWindow().getScaledHeight();
-        Matrix4f ortho = new Matrix4f().setOrtho(0f, screenWidth, screenHeight, 0f, -1000f, 3000f);
+        Matrix4f ortho = GlBridge.guiProjectionMatrix();
 
         renderShaderHands(ortho, screenWidth, screenHeight, module);
 
@@ -235,7 +238,7 @@ public final class ShaderHandsRenderer {
     }
 
     private static int renderGlassBackgroundBlur(Matrix4f proj, int screenWidth, int screenHeight, float radius) {
-        if (CustomTheme.blurDisabled() || radius < 0.01f || glassBlurHorizontal == null || glassBlurVertical == null) {
+        if (CustomTheme.blurDisabled() || radius < 0.01f || !ensureGlassBlurFbos()) {
             return beforeHands.colorTexId();
         }
 
@@ -256,17 +259,21 @@ public final class ShaderHandsRenderer {
         GlBridge.uploadMatrix4f(blurMvLoc, IDENTITY);
         GL20.glUniform1i(blurSampler0, 0);
 
+        float halfTexelX = 1.0f / glassBlurHorizontal.width();
+        float halfTexelY = 1.0f / glassBlurHorizontal.height();
+        float halfRadius = radius * 0.5f;
+
         glassBlurHorizontal.bind();
-        GL20.glUniform2f(blurTexelSize, 1.0f / beforeHands.width(), 1.0f / beforeHands.height());
+        GL20.glUniform2f(blurTexelSize, halfTexelX, halfTexelY);
         GL20.glUniform2f(blurDirection, 1.0f, 0.0f);
-        GL20.glUniform1f(blurRadiusLoc, radius);
+        GL20.glUniform1f(blurRadiusLoc, halfRadius);
         GlBridge.bindTexture2D(0, beforeHands.colorTexId());
         drawFullscreenQuad(screenWidth, screenHeight);
 
         glassBlurVertical.bind();
-        GL20.glUniform2f(blurTexelSize, 1.0f / glassBlurHorizontal.width(), 1.0f / glassBlurHorizontal.height());
+        GL20.glUniform2f(blurTexelSize, halfTexelX, halfTexelY);
         GL20.glUniform2f(blurDirection, 0.0f, 1.0f);
-        GL20.glUniform1f(blurRadiusLoc, radius * 0.5f);
+        GL20.glUniform1f(blurRadiusLoc, halfRadius);
         GlBridge.bindTexture2D(0, glassBlurHorizontal.colorTexId());
         drawFullscreenQuad(screenWidth, screenHeight);
 
@@ -325,7 +332,7 @@ public final class ShaderHandsRenderer {
         if (main == null || main.textureWidth <= 0 || main.textureHeight <= 0) {
             return false;
         }
-        if (beforeHands != null && afterHands != null && glassBlurHorizontal != null && glassBlurVertical != null
+        if (beforeHands != null && afterHands != null
                 && width == main.textureWidth && height == main.textureHeight) {
             return true;
         }
@@ -334,8 +341,22 @@ public final class ShaderHandsRenderer {
         height = main.textureHeight;
         beforeHands = new GlBridge.GlFbo(width, height, false, GL11.GL_LINEAR);
         afterHands = new GlBridge.GlFbo(width, height, false, GL11.GL_LINEAR);
-        glassBlurHorizontal = new GlBridge.GlFbo(width, height, false, GL11.GL_LINEAR);
-        glassBlurVertical = new GlBridge.GlFbo(width, height, false, GL11.GL_LINEAR);
+        return true;
+    }
+
+    private static boolean ensureGlassBlurFbos() {
+        if (width <= 0 || height <= 0) return false;
+        int halfW = Math.max(1, width / 2);
+        int halfH = Math.max(1, height / 2);
+        if (glassBlurHorizontal != null && glassBlurVertical != null
+                && glassBlurHorizontal.width() == halfW && glassBlurHorizontal.height() == halfH) {
+            return true;
+        }
+        if (glassBlurHorizontal != null) { glassBlurHorizontal.delete(); glassBlurHorizontal = null; }
+        if (glassBlurVertical != null) { glassBlurVertical.delete(); glassBlurVertical = null; }
+        glassBlurHorizontal = new GlBridge.GlFbo(halfW, halfH, false, GL11.GL_LINEAR);
+        glassBlurVertical = new GlBridge.GlFbo(halfW, halfH, false, GL11.GL_LINEAR);
+        cachedGlassBlurTexture = 0;
         return true;
     }
 }

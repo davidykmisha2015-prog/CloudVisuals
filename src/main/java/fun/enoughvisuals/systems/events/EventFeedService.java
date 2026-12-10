@@ -36,6 +36,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -69,7 +70,7 @@ public final class EventFeedService {
     private final AtomicBoolean holyRequestActive = new AtomicBoolean();
     private final AtomicBoolean funtimeStarting = new AtomicBoolean();
     private final Set<String> announced = Collections.synchronizedSet(new HashSet<>());
-    private final Map<String, DeadlineState> deadlines = new HashMap<>();
+    private final Map<String, DeadlineState> deadlines = new ConcurrentHashMap<>();
 
     private volatile List<EventItem> items = List.of();
     private volatile Status status = Status.IDLE;
@@ -94,18 +95,12 @@ public final class EventFeedService {
         String host = ServerUtil.getCurrentServerHost();
         if (!host.equals(scopeHost)) {
             scopeHost = host;
-            snapshotPrimed = false;
-            announced.clear();
-            deadlines.clear();
-            items = List.of();
+            resetSessionState();
         }
         if (client == null || client.world == null || client.player == null) {
             status = Status.IDLE;
             statusText = "Зайдите на FunTime или HolyWorld";
-            items = List.of();
-            announced.clear();
-            deadlines.clear();
-            snapshotPrimed = false;
+            resetSessionState();
             return;
         }
         long now = System.currentTimeMillis();
@@ -330,6 +325,13 @@ public final class EventFeedService {
         return new EventItem(key, Source.FUNTIME, Kind.MINE, normalizeServerType(mine.serverType()), mine.serverId(),
                 eventId, serverName(mine.serverType(), mine.serverId()), "Автошахта", "Шахта активна",
                 displayRarity(mine.rarity()), updatedAt, deadline, null, null, null);
+    }
+
+    private synchronized void resetSessionState() {
+        snapshotPrimed = false;
+        announced.clear();
+        deadlines.clear();
+        items = List.of();
     }
 
     private synchronized long resolveDeadline(String key, long updatedAt, long receivedAt, int secondsLeft) {

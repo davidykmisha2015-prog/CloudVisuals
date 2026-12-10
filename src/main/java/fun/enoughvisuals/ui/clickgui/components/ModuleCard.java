@@ -286,7 +286,7 @@ public final class ModuleCard {
         float rightEdge = drawX + width - 7.5f * scale;
         if (hasSettings) {
             float arrowCenterX = rightEdge - 2.5f * scale;
-            boolean arrowHovered = hit(mouseX, mouseY, drawX + width - 19f * scale, drawY, 19f * scale, h);
+            boolean arrowHovered = hit(mouseX, mouseY, drawX + width - 17f * scale, drawY, 17f * scale, h);
             gearHover = RenderUtil.animate(gearHover, arrowHovered ? 1f : 0f, 0.31f, RenderUtil.getFrameDelta());
             int arrowColor = RenderUtil.lerpColor(
                     RenderUtil.withAlpha(MenuScreen.TEXT_DIM, 0.78f * alpha),
@@ -306,12 +306,43 @@ public final class ModuleCard {
             float pillH = 10.5f * scale;
             float pillX = rightEdge - pillW;
             float pillY = drawY + (h - pillH) * 0.5f;
-            RenderUtil.drawRoundedRect(context, pillX, pillY, pillW, pillH, 3.2f * scale,
-                    RenderUtil.withAlpha(moduleBinding ? MenuScreen.ACCENT : MenuScreen.CHIP_BG, alpha * (moduleBinding ? 0.32f : 0.78f)));
+            bindIconX = pillX;
+            bindHitW = pillW;
+            boolean bindHovered = hit(mouseX, mouseY, pillX - 1.5f * scale, drawY, pillW + 3f * scale, h);
+            bindHover = RenderUtil.animate(bindHover, bindHovered ? 1f : 0f, 0.31f, RenderUtil.getFrameDelta());
+            int pillBg = moduleBinding
+                    ? RenderUtil.withAlpha(MenuScreen.ACCENT, alpha * 0.34f)
+                    : RenderUtil.lerpColor(
+                            RenderUtil.withAlpha(MenuScreen.CHIP_BG, alpha * 0.78f),
+                            RenderUtil.withAlpha(MenuScreen.ACCENT, alpha * 0.26f),
+                            bindHover);
+            RenderUtil.drawRoundedRect(context, pillX, pillY, pillW, pillH, 3.2f * scale, pillBg);
             float bindTextY = pillY + (pillH - CustomFontRenderer.getTextHeight(bindSize, FontWeight.SEMIBOLD)) * 0.5f;
+            int pillText = moduleBinding
+                    ? RenderUtil.withAlpha(MenuScreen.ACCENT_LIGHT, alpha)
+                    : RenderUtil.lerpColor(
+                            RenderUtil.withAlpha(MenuScreen.TEXT_GRAY, alpha),
+                            RenderUtil.withAlpha(MenuScreen.TEXT_WHITE, alpha),
+                            bindHover);
             CustomFontRenderer.drawCenteredText(context, bindLabel, pillX + pillW * 0.5f, bindTextY, bindSize,
-                    RenderUtil.withAlpha(moduleBinding ? MenuScreen.ACCENT_LIGHT : MenuScreen.TEXT_GRAY, alpha), FontWeight.SEMIBOLD);
+                    pillText, FontWeight.SEMIBOLD);
             rightEdge = pillX - 4.5f * scale;
+        } else {
+            float btnW = 12f * scale;
+            float btnX = rightEdge - btnW;
+            bindIconX = btnX;
+            bindHitW = btnW;
+            boolean bindHovered = hit(mouseX, mouseY, btnX - 1.5f * scale, drawY, btnW + 3f * scale, h);
+            bindHover = RenderUtil.animate(bindHover, bindHovered ? 1f : 0f, 0.31f, RenderUtil.getFrameDelta());
+            float iconSize = 8.4f * scale;
+            float iconY = drawY + (h - CustomFontRenderer.getTextHeight(iconSize, FontWeight.SOLAR_ICONS)) * 0.5f;
+            int iconColor = RenderUtil.lerpColor(
+                    RenderUtil.withAlpha(MenuScreen.TEXT_DIM, (0.36f + 0.30f * hover) * alpha),
+                    RenderUtil.withAlpha(MenuScreen.ACCENT_LIGHT, alpha),
+                    bindHover);
+            CustomFontRenderer.drawCenteredText(context, ICON_BIND, btnX + btnW * 0.5f, iconY, iconSize,
+                    iconColor, FontWeight.SOLAR_ICONS);
+            rightEdge = btnX - 3.5f * scale;
         }
 
         float nameX = drawX + (7.5f + 2.8f * toggleAnimation) * scale;
@@ -977,14 +1008,16 @@ public final class ModuleCard {
         float headerH = headerHeight() * scale;
         if (mouseY <= drawY + headerH) {
             if (compactListMode) {
-                if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
+                if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE
+                        || (button == GLFW.GLFW_MOUSE_BUTTON_LEFT
+                        && hit(mouseX, mouseY, bindIconX - 1.5f * scale, drawY, bindHitW + 3f * scale, headerH))) {
                     if (blocked()) shake(); else screen.requestModuleBind(module);
                     return false;
                 }
                 boolean hasSettings = !displaySettings().isEmpty();
                 if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT
                         || (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && hasSettings
-                        && hit(mouseX, mouseY, drawX + width - 19f * scale, drawY, 19f * scale, headerH))) {
+                        && hit(mouseX, mouseY, drawX + width - 17f * scale, drawY, 17f * scale, headerH))) {
                     if (hasSettings) {
                         if (blocked()) shake(); else screen.toggleExpanded(this);
                     }

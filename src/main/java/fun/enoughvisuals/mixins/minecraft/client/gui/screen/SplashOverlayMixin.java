@@ -1,5 +1,7 @@
 package fun.enoughvisuals.mixins.minecraft.client.gui.screen;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import fun.enoughvisuals.systems.modules.modules.client.CustomTheme;
 import fun.enoughvisuals.utils.render.GlBridge;
@@ -18,7 +20,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.io.IOException;
@@ -64,16 +65,17 @@ public abstract class SplashOverlayMixin {
         }
     }
 
-    @Redirect(
+    @WrapOperation(
             method = "render",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;fill(IIIII)V")
     )
     private void enoughvisuals$hideMojangBackground(DrawContext context,
-                                                     int x1, int y1, int x2, int y2, int color) {
+                                                     int x1, int y1, int x2, int y2, int color,
+                                                     Operation<Void> original) {
         // Drawn once at TAIL with the custom fade; suppress Mojang's red layer.
     }
 
-    @Redirect(
+    @WrapOperation(
             method = "render",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;drawTexture(Lcom/mojang/blaze3d/pipeline/RenderPipeline;Lnet/minecraft/util/Identifier;IIFFIIIIIII)V")
     )
@@ -81,7 +83,8 @@ public abstract class SplashOverlayMixin {
                                                RenderPipeline pipeline,
                                                Identifier texture, int x, int y, float u, float v,
                                                int width, int height, int regionWidth, int regionHeight,
-                                               int textureWidth, int textureHeight, int color) {
+                                               int textureWidth, int textureHeight, int color,
+                                               Operation<Void> original) {
         // The original method draws both halves of the Mojang logo.
     }
 

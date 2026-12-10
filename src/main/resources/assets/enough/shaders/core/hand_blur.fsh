@@ -39,10 +39,21 @@ float noise(vec2 p) {
                mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
+const vec2 DIRS8[8] = vec2[](
+    vec2(1.0, 0.0),
+    vec2(0.70710678, 0.70710678),
+    vec2(0.0, 1.0),
+    vec2(-0.70710678, 0.70710678),
+    vec2(-1.0, 0.0),
+    vec2(-0.70710678, -0.70710678),
+    vec2(0.0, -1.0),
+    vec2(0.70710678, -0.70710678)
+);
+
 float fbm(vec2 p) {
     float v = 0.0;
     float a = 0.5;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 3; i++) {
         v += noise(p) * a;
         p = p * 2.02 + vec2(8.4, 5.7);
         a *= 0.5;
@@ -53,7 +64,7 @@ float fbm(vec2 p) {
 float ridged(vec2 p) {
     float v = 0.0;
     float a = 0.55;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
         float r = 1.0 - abs(noise(p) * 2.0 - 1.0);
         v += r * a;
         p = p * 2.18 + vec2(3.1, 9.2);
@@ -66,11 +77,10 @@ float outerGlow(vec2 uv, float radius) {
     vec2 gm = radius / vec2(textureSize(Sampler1, 0));
     float gs = 0.0;
     for (int i = 0; i < 8; i++) {
-        float a = float(i) * 0.7854;
-        vec2 dir = vec2(cos(a), sin(a));
+        vec2 dir = DIRS8[i];
         gs += handMask(uv + dir * gm * 0.5) + handMask(uv + dir * gm);
     }
-    return (gs / 16.0) * (1.0 - handMask(uv));
+    return gs * 0.0625;
 }
 
 vec3 blurredBackground(vec2 uv, float radius) {
@@ -115,26 +125,24 @@ void main() {
         vec2 mult = BlurRadius / vec2(textureSize(Sampler1, 0));
         vec3 blurred = vec3(0.0);
         for (int i = 0; i < 8; i++) {
-            float a = float(i) * 0.7854;
-            vec2 dir = vec2(cos(a), sin(a));
-            blurred += texture(Sampler1, uv + dir * mult * 0.33).rgb;
-            blurred += texture(Sampler1, uv + dir * mult * 0.66).rgb;
+            vec2 dir = DIRS8[i];
+            blurred += texture(Sampler1, uv + dir * mult * 0.45).rgb;
             blurred += texture(Sampler1, uv + dir * mult).rgb;
         }
-        blurred /= 24.0;
+        blurred *= 0.0625;
         OutColor = vec4(mix(blurred, TintColor.rgb, TintColor.a), mask * TintColor.a);
     } else if (Mode == 1) {
-        vec3 edgeColor = UseItemColor == 1 ? nearbyItemColor(uv, BlurRadius * 2.0) : TintColor.rgb;
-        if (mask > 0.01) {
-            vec3 background = blurredBackground(uv, GlassBlur);
-            vec3 glass = mix(background, GlassColor.rgb, glassTint);
-            OutColor = vec4(glass, clamp(mask * outlineAlpha, 0.0, 1.0));
-        } else {
-            discard;
-        }
+        if (mask <= 0.01) discard;
+        vec3 background = blurredBackground(uv, GlassBlur);
+        vec3 glass = mix(background, GlassColor.rgb, glassTint);
+        OutColor = vec4(glass, clamp(mask * outlineAlpha, 0.0, 1.0));
     } else if (Mode == 2) {
-        float glow = outerGlow(uv, BlurRadius * 2.25) * WebGlow;
-        if (mask < 0.01 && glow < 0.005) discard;
+        float glow = 0.0;
+        if (mask < 0.01) {
+            if (WebGlow <= 0.005) discard;
+            glow = outerGlow(uv, BlurRadius * 2.25) * WebGlow;
+            if (glow < 0.005) discard;
+        }
         vec2 flow = uv * 2.5;
         vec2 drift = vec2(Time * 0.20, -Time * 0.15);
         vec2 warp = vec2(fbm(flow * 0.90 + drift * 0.75 + vec2(0.0, 4.1)),

@@ -4,9 +4,8 @@ import fun.enoughvisuals.systems.modules.api.ModuleManager;
 import fun.enoughvisuals.systems.modules.modules.utils.Optimization;
 import fun.enoughvisuals.systems.modules.modules.visual.AspectRatio;
 import fun.enoughvisuals.systems.modules.modules.visual.NoRender;
-import fun.enoughvisuals.systems.modules.modules.visual.ShaderHands;
 import fun.enoughvisuals.systems.modules.modules.visual.Zoom;
-import fun.enoughvisuals.utils.render.ShaderHandsRenderer;
+import fun.enoughvisuals.utils.render.WorldRenderEngine;
 import net.minecraft.client.render.BufferBuilderStorage;
 import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.GameRenderer;
@@ -44,23 +43,14 @@ public abstract class GameRendererMixin {
     @Inject(method = "renderWorld", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/render/GameRenderer;renderHand(FZLorg/joml/Matrix4f;)V"))
     private void enough$captureBeforeHand(RenderTickCounter tickCounter, CallbackInfo ci) {
-        if (ShaderHands.active() != null) {
-            this.entityRenderDispatcher.render();
-            this.buffers.getEntityVertexConsumers().draw();
-            ShaderHandsRenderer.captureBeforeHands();
-        }
+        WorldRenderEngine.onBeforeHands(this.entityRenderDispatcher, this.buffers);
     }
 
     @Inject(method = "renderWorld", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/render/GameRenderer;renderHand(FZLorg/joml/Matrix4f;)V",
             shift = At.Shift.AFTER))
     private void enough$captureAfterHand(RenderTickCounter tickCounter, CallbackInfo ci) {
-        if (ShaderHands.active() != null) {
-            this.entityRenderDispatcher.render();
-            this.buffers.getEntityVertexConsumers().draw();
-            ShaderHandsRenderer.captureAfterHands();
-            ShaderHandsRenderer.renderDirect();
-        }
+        WorldRenderEngine.onAfterHands(this.entityRenderDispatcher, this.buffers);
     }
 
     @Inject(method = "tiltViewWhenHurt", at = @At("HEAD"), cancellable = true)

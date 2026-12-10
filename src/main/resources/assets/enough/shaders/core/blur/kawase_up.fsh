@@ -9,16 +9,13 @@ uniform float Offset;
 out vec4 fragColor;
 
 void main() {
+    // Hardware bilinear-paired 7-tap Gaussian (equivalent to 11-tap kernel)
     vec2 stepUv = vec2(0.0, Resolution.y * Offset);
     vec3 color = texture(Sampler0, TexCoord).rgb * 0.1668305005;
-    color += (texture(Sampler0, TexCoord - stepUv).rgb
-            + texture(Sampler0, TexCoord + stepUv).rgb) * 0.1534914701;
-    color += (texture(Sampler0, TexCoord - stepUv * 2.0).rgb
-            + texture(Sampler0, TexCoord + stepUv * 2.0).rgb) * 0.1195392772;
-    color += (texture(Sampler0, TexCoord - stepUv * 3.0).rgb
-            + texture(Sampler0, TexCoord + stepUv * 3.0).rgb) * 0.0788051484;
-    color += (texture(Sampler0, TexCoord - stepUv * 4.0).rgb
-            + texture(Sampler0, TexCoord + stepUv * 4.0).rgb) * 0.0439760425;
+    color += (texture(Sampler0, TexCoord - stepUv * 1.4378235).rgb
+            + texture(Sampler0, TexCoord + stepUv * 1.4378235).rgb) * 0.2730307473;
+    color += (texture(Sampler0, TexCoord - stepUv * 3.3581660).rgb
+            + texture(Sampler0, TexCoord + stepUv * 3.3581660).rgb) * 0.1227811909;
     color += (texture(Sampler0, TexCoord - stepUv * 5.0).rgb
             + texture(Sampler0, TexCoord + stepUv * 5.0).rgb) * 0.0207728116;
     fragColor = vec4(color, 1.0);

@@ -49,7 +49,7 @@ public class GlassUtil {
     private static boolean frameReady = false;
 
     public static float BLUR_OFFSET = 1.0f;
-    public static int CHAIN_LENGTH = 2;
+    public static int CHAIN_LENGTH = 1;
 
     private static int lastWidth = 0;
     private static int lastHeight = 0;
@@ -169,8 +169,8 @@ public class GlassUtil {
             int scaledHeight = mc.getWindow().getScaledHeight();
 
             int sourceTexture = screenTex;
-            int sourceWidth = w;
-            int sourceHeight = h;
+            float stepResX = 1.0f / fboChain[0].width();
+            float stepResY = 1.0f / fboChain[0].height();
             int passes = Math.max(1, CHAIN_LENGTH);
 
             for (int i = 0; i < passes; i++) {
@@ -179,7 +179,7 @@ public class GlassUtil {
                 GlBridge.uploadMatrix4f(downProjLoc, proj);
                 GlBridge.uploadMatrix4f(downMvLoc, IDENTITY);
                 GL20.glUniform1i(downSamplerLoc, 0);
-                GL20.glUniform2f(downResLoc, 1.0f / sourceWidth, 1.0f / sourceHeight);
+                GL20.glUniform2f(downResLoc, stepResX, stepResY);
                 GL20.glUniform1f(downOffsetLoc, BLUR_OFFSET);
                 GlBridge.bindTexture2D(0, sourceTexture);
                 drawQuadImmediate(0f, 0f, scaledWidth, scaledHeight, 0f, 1f, 1f, 0f, false);
@@ -189,14 +189,12 @@ public class GlassUtil {
                 GlBridge.uploadMatrix4f(upProjLoc, proj);
                 GlBridge.uploadMatrix4f(upMvLoc, IDENTITY);
                 GL20.glUniform1i(upSamplerLoc, 0);
-                GL20.glUniform2f(upResLoc, 1.0f / fboChain[0].width(), 1.0f / fboChain[0].height());
+                GL20.glUniform2f(upResLoc, stepResX, stepResY);
                 GL20.glUniform1f(upOffsetLoc, BLUR_OFFSET);
                 GlBridge.bindTexture2D(0, fboChain[0].colorTexId());
                 drawQuadImmediate(0f, 0f, scaledWidth, scaledHeight, 0f, 1f, 1f, 0f, false);
 
                 sourceTexture = fboChain[1].colorTexId();
-                sourceWidth = fboChain[1].width();
-                sourceHeight = fboChain[1].height();
             }
 
             resultTexture = fboChain[1].colorTexId();
@@ -515,8 +513,8 @@ public class GlassUtil {
         lastChainLength = CHAIN_LENGTH;
 
         fboChain = new GlBridge.GlFbo[2];
-        int fbW = Math.max(1, w / 2);
-        int fbH = Math.max(1, h / 2);
+        int fbW = Math.max(1, w / 3);
+        int fbH = Math.max(1, h / 3);
         for (int i = 0; i < fboChain.length; i++) {
             fboChain[i] = new GlBridge.GlFbo(fbW, fbH, false, GL11.GL_LINEAR);
         }

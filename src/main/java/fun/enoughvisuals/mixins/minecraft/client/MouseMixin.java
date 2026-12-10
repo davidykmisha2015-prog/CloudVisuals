@@ -1,5 +1,7 @@
 package fun.enoughvisuals.mixins.minecraft.client;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import fun.enoughvisuals.systems.gps.GpsSystem;
 import fun.enoughvisuals.systems.modules.api.ModuleManager;
 import fun.enoughvisuals.systems.modules.modules.utils.FastSearch;
@@ -19,18 +21,18 @@ import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Mouse.class)
 public class MouseMixin {
 
-    @Redirect(method = "updateMouse",
+    @WrapOperation(method = "updateMouse",
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/client/network/ClientPlayerEntity;changeLookDirection(DD)V"))
-    private void enough$redirectFreeLook(ClientPlayerEntity player, double yawDelta, double pitchDelta) {
+    private void enough$wrapFreeLook(ClientPlayerEntity player, double yawDelta, double pitchDelta,
+                                     Operation<Void> original) {
         if (!FreeLook.handleLookDelta(yawDelta, pitchDelta)) {
-            player.changeLookDirection(yawDelta, pitchDelta);
+            original.call(player, yawDelta, pitchDelta);
         }
     }
 

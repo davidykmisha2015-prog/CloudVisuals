@@ -94,17 +94,30 @@ public class Macros extends Module {
 
     private void syncFromStorage() {
         macros.clear();
+        String raw = storage.get();
+        if (raw == null || raw.isBlank()) return;
         try {
-            JsonElement root = JsonParser.parseString(storage.get());
-            if (!root.isJsonArray()) return;
+            JsonElement root = JsonParser.parseString(raw);
+            if (root == null || !root.isJsonArray()) return;
             JsonArray array = root.getAsJsonArray();
             for (JsonElement element : array) {
-                if (!element.isJsonObject()) continue;
-                JsonObject object = element.getAsJsonObject();
-                int key = object.has("key") ? object.get("key").getAsInt() : -1;
-                String action = object.has("action") ? object.get("action").getAsString() : "";
-                if (key >= 0 && !action.isBlank()) {
-                    macros.add(new MacroEntry(key, action));
+                if (element == null || !element.isJsonObject()) continue;
+                try {
+                    JsonObject object = element.getAsJsonObject();
+                    JsonElement keyEl = object.get("key");
+                    JsonElement actionEl = object.get("action");
+                    if (keyEl == null || !keyEl.isJsonPrimitive() || !keyEl.getAsJsonPrimitive().isNumber()) {
+                        continue;
+                    }
+                    if (actionEl == null || !actionEl.isJsonPrimitive() || !actionEl.getAsJsonPrimitive().isString()) {
+                        continue;
+                    }
+                    int key = keyEl.getAsInt();
+                    String action = actionEl.getAsString();
+                    if (key >= 0 && action != null && !action.isBlank()) {
+                        macros.add(new MacroEntry(key, action));
+                    }
+                } catch (RuntimeException ignored) {
                 }
             }
         } catch (Exception ignored) {

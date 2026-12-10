@@ -46,7 +46,6 @@ repositories {
 // JitPack publishes the v1.0.5 tag as the root artifact (the README's
 // multi-module coordinate currently has no published POM).
 def funtimeEventsSdk = "com.github.Rizzener:FunTimeEventsSDK:v1.0.5"
-def discordPresence = "com.github.CrashSystemZ:jDRPC:v1.0.0"
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
@@ -55,8 +54,6 @@ dependencies {
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
     modImplementation funtimeEventsSdk
     include funtimeEventsSdk
-    implementation discordPresence
-    include discordPresence
     // Minecraft ships JNA at runtime; it is only needed to compile the WinRT
     // availability probe and must not be bundled into the mod.
     compileOnly "net.java.dev.jna:jna-platform:5.15.0"
@@ -72,6 +69,7 @@ sourceSets.main.resources.setSrcDirs([])
 processResources {
     from("src/main/resources") {
         exclude "META-INF/jars/**"
+        exclude "natives/windows-x86_64/enough_cef_audio.dll"
     }
     inputs.property "version", project.version
     inputs.property "minecraft_version", project.minecraft_version
@@ -119,13 +117,6 @@ java {
 }
 
 jar {
-    // MCEF starts its downloader before client entrypoints and before mixins on
-    // com.cinemamod.mcef.MCEF are guaranteed to be applied. Loaders that expose
-    // only the outer mod manifest, not the nested mcef.jar manifest, still need
-    // the pinned java-cef revision, so keep it on the outer artifact as well.
-    manifest {
-        attributes "java-cef-commit": "eaeb3d4370aa3526ee237ad1981ad59af3de4dd1"
-    }
     from("LICENSE") {
         rename { "${it}_${project.archives_base_name}" }
     }

@@ -1,5 +1,7 @@
 package fun.enoughvisuals.mixins.minecraft.client.render;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import fun.enoughvisuals.systems.modules.modules.visual.Animations;
 import fun.enoughvisuals.systems.modules.modules.visual.FreeLook;
 import fun.enoughvisuals.systems.modules.modules.visual.NoFluid;
@@ -9,27 +11,22 @@ import net.minecraft.client.render.Camera;
 import net.minecraft.entity.Entity;
 import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Camera.class)
 public abstract class CameraMixin {
 
-    @Shadow
-    protected abstract void setRotation(float yaw, float pitch);
-
-    @Redirect(method = "update",
+    @WrapOperation(method = "update",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/Camera;setRotation(FF)V"))
-    private void enough$applyFreeLookRotation(Camera camera, float yaw, float pitch) {
+    private void enough$wrapFreeLookRotation(Camera camera, float yaw, float pitch, Operation<Void> original) {
         if (FreeLook.isActive()) {
-            setRotation(FreeLook.cameraYaw(), FreeLook.cameraPitch());
+            original.call(camera, FreeLook.cameraYaw(), FreeLook.cameraPitch());
         } else {
-            setRotation(yaw, pitch);
+            original.call(camera, yaw, pitch);
         }
     }
 

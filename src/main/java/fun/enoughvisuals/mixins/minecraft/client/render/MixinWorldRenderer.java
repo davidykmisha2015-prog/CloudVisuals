@@ -1,11 +1,9 @@
 package fun.enoughvisuals.mixins.minecraft.client.render;
 
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import fun.enoughvisuals.systems.cosmetic.CosmeticWorldRenderer;
-import fun.enoughvisuals.systems.modules.modules.visual.ChinaHat;
 import fun.enoughvisuals.systems.modules.modules.visual.NoRender;
 import fun.enoughvisuals.systems.modules.modules.visual.WorldTweaks;
-import fun.enoughvisuals.utils.render.GlBridge;
+import fun.enoughvisuals.utils.render.WorldRenderEngine;
 import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.FrameGraphBuilder;
 import net.minecraft.client.render.RenderTickCounter;
@@ -33,9 +31,7 @@ public class MixinWorldRenderer {
                                                     Vector4f fogColor,
                                                     boolean renderSky,
                                                     CallbackInfo ci) {
-        GlBridge.captureWorldMatrices(positionMatrix, basicProjectionMatrix);
-        ChinaHat.beginWorldRender();
-        CosmeticWorldRenderer.beginWorldRender();
+        WorldRenderEngine.beginWorldFrame(positionMatrix, basicProjectionMatrix);
     }
 
     @Inject(method = "render", at = @At("RETURN"))
@@ -50,8 +46,7 @@ public class MixinWorldRenderer {
                                        Vector4f fogColor,
                                        boolean renderSky,
                                        CallbackInfo ci) {
-        ChinaHat.endWorldRender();
-        CosmeticWorldRenderer.endWorldRender();
+        WorldRenderEngine.endWorldFrame();
     }
 
     @Inject(method = "renderWeather", at = @At("HEAD"), cancellable = true)

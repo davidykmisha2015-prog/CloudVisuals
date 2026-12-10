@@ -6,11 +6,9 @@ import fun.enoughvisuals.systems.modules.api.Category;
 import fun.enoughvisuals.systems.modules.api.Register;
 import fun.enoughvisuals.systems.modules.modules.client.CustomTheme;
 import fun.enoughvisuals.utils.render.GlBridge;
+import fun.enoughvisuals.utils.render.WorldRenderEngine;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.client.option.Perspective;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
@@ -18,7 +16,7 @@ import org.lwjgl.opengl.GL11;
 @Register(name = "ChinaHat", id = "china_hat", description = "Декоративная конусная шляпа над головой", category = Category.VISUAL)
 public final class ChinaHat extends Module {
 
-    private static final int SEGMENTS = 96;
+    private static final int SEGMENTS = 64;
     private static final float TWO_PI = (float) (Math.PI * 2.0);
     private static final float HALF_DIAG = (float) Math.sqrt(0.17626953F);
     private static final float RADIUS = HALF_DIAG + 0.14F;
@@ -52,11 +50,6 @@ public final class ChinaHat extends Module {
 
     private final GlBridge.ShaderBatch glassBatch = new GlBridge.ShaderBatch(GlBridge.ShaderBatch.MODE_QUADS, SEGMENTS * 18);
     private final GlBridge.ShaderBatch bloomBatch = new GlBridge.ShaderBatch(GlBridge.ShaderBatch.MODE_QUADS, SEGMENTS * 18);
-    private final Matrix4f capturedPosMat = new Matrix4f();
-    private final Matrix3f capturedNormMat = new Matrix3f();
-
-    private boolean inWorldRender;
-    private boolean capturedThisFrame;
 
     private float springVal;
     private float springVel;
@@ -66,12 +59,15 @@ public final class ChinaHat extends Module {
         INSTANCE = this;
     }
 
+    public static boolean isActive() {
+        return INSTANCE != null && INSTANCE.isEnabled();
+    }
+
     @Override
     protected void onEnable() {
         springVal = 0.0F;
         springVel = 0.0F;
         lastSpringNanos = 0L;
-        capturedThisFrame = false;
     }
 
     @Override
@@ -79,59 +75,19 @@ public final class ChinaHat extends Module {
         springVal = 0.0F;
         springVel = 0.0F;
         lastSpringNanos = 0L;
-        capturedThisFrame = false;
-    }
-
-    public static void beginWorldRender() {
-        ChinaHat module = INSTANCE;
-        if (module != null) {
-            module.inWorldRender = true;
-            module.capturedThisFrame = false;
-        }
-    }
-
-    public static void endWorldRender() {
-        ChinaHat module = INSTANCE;
-        if (module != null) {
-            module.inWorldRender = false;
-        }
-    }
-
-    public static boolean isCapturingWorld() {
-        ChinaHat module = INSTANCE;
-        return module != null && module.isEnabled() && module.inWorldRender;
-    }
-
-    public static void capturePlayerHead(PlayerEntityRenderState state, PlayerEntityModel model, MatrixStack matrices) {
-        ChinaHat module = INSTANCE;
-        if (module == null || !module.isEnabled() || !module.inWorldRender) return;
-        if (mc == null || mc.world == null || mc.player == null || state == null || model == null || matrices == null) return;
-        if (state.id != mc.player.getId()) return;
-        if (mc.options.getPerspective() == Perspective.FIRST_PERSON) return;
-        if (state.spectator || state.invisible || state.invisibleToPlayer) return;
-
-        matrices.push();
-        try {
-            model.head.applyTransform(matrices);
-            MatrixStack.Entry headEntry = matrices.peek();
-            module.capturedPosMat.set(headEntry.getPositionMatrix());
-            module.capturedNormMat.set(headEntry.getNormalMatrix());
-            module.capturedThisFrame = true;
-        } finally {
-            matrices.pop();
-        }
     }
 
     public static void renderInWorld(WorldRenderContext context) {
         ChinaHat module = INSTANCE;
-        if (module == null || !module.isEnabled() || !module.capturedThisFrame) return;
+        if (module == null || !module.isEnabled()) return;
         if (mc == null || mc.world == null || mc.player == null) return;
         if (mc.options.getPerspective() == Perspective.FIRST_PERSON) return;
-        module.capturedThisFrame = false;
-        module.render();
+        WorldRenderEngine.PlayerPose pose = WorldRenderEngine.playerPose(mc.player.getId());
+        if (pose == null || !pose.hasHead) return;
+        module.render(pose.headPos, pose.headNorm);
     }
 
-    private void render() {
+    private void render(Matrix4f posMat, Matrix3f normMat) {
         float progress = stepSpring(1.0F);
         if (progress <= 0.001F) return;
 
@@ -139,14 +95,14 @@ public final class ChinaHat extends Module {
         int topColor = lighten(rimColor, 0.18F);
 
         glassBatch.reset();
-        emitGlassShell(glassBatch, capturedPosMat, capturedNormMat, topColor, rimColor, progress);
-        emitTopBand(glassBatch, capturedPosMat, capturedNormMat, topColor, rimColor, progress, false);
-        emitRimBand(glassBatch, capturedPosMat, capturedNormMat, topColor, rimColor, progress);
+        emitGlassShell(glassBatch, posMat, normMat, topColor, rimColor, progress);
+        emitTopBand(glassBatch, posMat, normMat, topColor, rimColor, progress, false);
+        emitRimBand(glassBatch, posMat, normMat, topColor, rimColor, progress);
 
         bloomBatch.reset();
-        emitBloomShell(bloomBatch, capturedPosMat, capturedNormMat, topColor, rimColor, progress);
-        emitTopBand(bloomBatch, capturedPosMat, capturedNormMat, topColor, rimColor, progress, true);
-        emitRimBloom(bloomBatch, capturedPosMat, capturedNormMat, topColor, rimColor, progress);
+        emitBloomShell(bloomBatch, posMat, normMat, topColor, rimColor, progress);
+        emitTopBand(bloomBatch, posMat, normMat, topColor, rimColor, progress, true);
+        emitRimBloom(bloomBatch, posMat, normMat, topColor, rimColor, progress);
 
         GlStateManager._enableBlend();
         GlStateManager._disableCull();

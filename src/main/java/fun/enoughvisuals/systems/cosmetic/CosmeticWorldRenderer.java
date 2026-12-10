@@ -5,16 +5,13 @@ import fun.enoughvisuals.systems.cosmetic.CosmeticCatalog.Entry;
 import fun.enoughvisuals.systems.cosmetic.CosmeticCatalog.Slot;
 import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.StencilUtil;
+import fun.enoughvisuals.utils.render.WorldRenderEngine;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.option.Perspective;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
@@ -87,90 +84,22 @@ public final class CosmeticWorldRenderer {
     private static final long START_NANOS = System.nanoTime();
     private static final GlBridge.ShaderBatch BATCH = new GlBridge.ShaderBatch(GlBridge.ShaderBatch.MODE_QUADS, 512);
 
-    private static final class CapturedPose {
-        final Matrix4f headPos = new Matrix4f();
-        final Matrix3f headNorm = new Matrix3f();
-        final Matrix4f bodyPos = new Matrix4f();
-        final Matrix3f bodyNorm = new Matrix3f();
-        boolean capturedThisFrame;
-    }
-
     private static final class PetMotion {
         Vec3d pos;
         float yaw;
         long lastSeenFrame;
     }
 
-    private static final Map<Integer, CapturedPose> CAPTURED_POSES = new HashMap<>();
     private static final Map<UUID, PetMotion> PET_MOTIONS = new HashMap<>();
-    private static long frameCounter;
-
-    private static boolean inWorldRender;
     private static long lastFrameNanos;
 
     private CosmeticWorldRenderer() {}
-
-    public static void beginWorldRender() {
-        inWorldRender = true;
-        frameCounter++;
-        for (CapturedPose pose : CAPTURED_POSES.values()) {
-            pose.capturedThisFrame = false;
-        }
-    }
-
-    public static void endWorldRender() {
-        inWorldRender = false;
-    }
-
-    public static boolean isCapturingWorld() {
-        if (!inWorldRender) return false;
-        if (CosmeticSyncClient.isActive()) return true;
-        return CosmeticCatalog.equipped(Slot.HAT) != null || CosmeticCatalog.equipped(Slot.WINGS) != null;
-    }
-
-    public static void capturePlayerTransforms(PlayerEntityRenderState state, PlayerEntityModel model, MatrixStack matrices) {
-        if (!inWorldRender || state == null || model == null || matrices == null) return;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.world == null || mc.player == null) return;
-        if (state.spectator || state.invisible || state.invisibleToPlayer) return;
-
-        boolean isLocal = state.id == mc.player.getId();
-        if (isLocal) {
-            if (mc.options.getPerspective() == Perspective.FIRST_PERSON) return;
-            if (CosmeticCatalog.equipped(Slot.HAT) == null && CosmeticCatalog.equipped(Slot.WINGS) == null) return;
-        } else {
-            if (!CosmeticSyncClient.isActive()) return;
-            Entity entity = mc.world.getEntityById(state.id);
-            if (!(entity instanceof AbstractClientPlayerEntity remotePlayer)) return;
-            if (!CosmeticSyncClient.hasRemoteWorn(remotePlayer)) return;
-        }
-
-        CapturedPose pose = CAPTURED_POSES.computeIfAbsent(state.id, k -> new CapturedPose());
-        matrices.push();
-        try {
-            model.head.applyTransform(matrices);
-            pose.headPos.set(matrices.peek().getPositionMatrix());
-            pose.headNorm.set(matrices.peek().getNormalMatrix());
-        } finally {
-            matrices.pop();
-        }
-
-        matrices.push();
-        try {
-            model.body.applyTransform(matrices);
-            pose.bodyPos.set(matrices.peek().getPositionMatrix());
-            pose.bodyNorm.set(matrices.peek().getNormalMatrix());
-        } finally {
-            matrices.pop();
-        }
-
-        pose.capturedThisFrame = true;
-    }
 
     public static void renderInWorld(WorldRenderContext context) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.world == null || mc.player == null) return;
 
+        long frameId = WorldRenderEngine.currentFrameId();
         float seconds = (float) ((System.nanoTime() - START_NANOS) / 1.0e9);
         float dt = frameSeconds();
 
@@ -183,14 +112,17 @@ public final class CosmeticWorldRenderer {
                 && (localHat != null || localWings != null || localPet != null)) {
             int lightRgb = sampleLightBrightness(mc, localPlayer.getEntityPos());
             boolean thirdPerson = mc.options.getPerspective() != Perspective.FIRST_PERSON;
-            CapturedPose localPose = CAPTURED_POSES.get(localPlayer.getId());
-            if (thirdPerson && localPose != null && localPose.capturedThisFrame) {
-                localPose.capturedThisFrame = false;
-                if (localHat != null) drawWorn(localHat, localPose.headPos, localPose.headNorm, seconds, lightRgb);
-                if (localWings != null) drawWorn(localWings, localPose.bodyPos, localPose.bodyNorm, seconds, lightRgb);
+            WorldRenderEngine.PlayerPose localPose = thirdPerson ? WorldRenderEngine.playerPose(localPlayer.getId()) : null;
+            if (localPose != null) {
+                if (localHat != null && localPose.hasHead) {
+                    drawWorn(localHat, localPose.headPos, localPose.headNorm, seconds, lightRgb);
+                }
+                if (localWings != null && localPose.hasBody) {
+                    drawWorn(localWings, localPose.bodyPos, localPose.bodyNorm, seconds, lightRgb);
+                }
             }
             if (localPet != null) {
-                drawPet(mc, localPlayer, localPet, seconds, dt, lightRgb);
+                drawPet(mc, localPlayer, localPet, seconds, dt, lightRgb, frameId);
             }
         }
 
@@ -202,26 +134,25 @@ public final class CosmeticWorldRenderer {
                 if (loadout == null || !loadout.hasAny()) continue;
 
                 int lightRgb = sampleLightBrightness(mc, other.getEntityPos());
-                CapturedPose pose = CAPTURED_POSES.get(other.getId());
-                if (pose != null && pose.capturedThisFrame) {
-                    pose.capturedThisFrame = false;
-                    Entry hat = CosmeticCatalog.resolve(Slot.HAT, loadout.hatId());
-                    Entry wings = CosmeticCatalog.resolve(Slot.WINGS, loadout.wingsId());
+                WorldRenderEngine.PlayerPose pose = WorldRenderEngine.playerPose(other.getId());
+                if (pose != null) {
+                    Entry hat = pose.hasHead ? CosmeticCatalog.resolve(Slot.HAT, loadout.hatId()) : null;
+                    Entry wings = pose.hasBody ? CosmeticCatalog.resolve(Slot.WINGS, loadout.wingsId()) : null;
                     if (hat != null) drawWorn(hat, pose.headPos, pose.headNorm, seconds, lightRgb);
                     if (wings != null) drawWorn(wings, pose.bodyPos, pose.bodyNorm, seconds, lightRgb);
                 }
                 Entry pet = CosmeticCatalog.resolve(Slot.PET, loadout.petId());
                 if (pet != null) {
-                    drawPet(mc, other, pet, seconds, dt, lightRgb);
+                    drawPet(mc, other, pet, seconds, dt, lightRgb, frameId);
                 }
             }
         }
 
         // Prune stale pet motion entries occasionally
-        if ((frameCounter & 127L) == 0L && !PET_MOTIONS.isEmpty()) {
+        if ((frameId & 127L) == 0L && !PET_MOTIONS.isEmpty()) {
             Iterator<Map.Entry<UUID, PetMotion>> it = PET_MOTIONS.entrySet().iterator();
             while (it.hasNext()) {
-                if (frameCounter - it.next().getValue().lastSeenFrame > 120L) {
+                if (frameId - it.next().getValue().lastSeenFrame > 120L) {
                     it.remove();
                 }
             }
@@ -240,7 +171,7 @@ public final class CosmeticWorldRenderer {
     }
 
     private static void drawPet(MinecraftClient mc, AbstractClientPlayerEntity player, Entry pet,
-                                float seconds, float dt, int lightRgb) {
+                                float seconds, float dt, int lightRgb, long frameId) {
         BedrockCosmeticModel model = pet.model();
         if (model == null) return;
         int texId = pet.textureGlId();
@@ -269,7 +200,7 @@ public final class CosmeticWorldRenderer {
         Vec3d anchor = playerPos.add(lx * cos + lz * sin, ly, -lx * sin + lz * cos);
 
         PetMotion motion = PET_MOTIONS.computeIfAbsent(player.getUuid(), k -> new PetMotion());
-        motion.lastSeenFrame = frameCounter;
+        motion.lastSeenFrame = frameId;
         if (motion.pos == null || motion.pos.squaredDistanceTo(anchor) > 64.0) {
             motion.pos = anchor;
             motion.yaw = targetYaw;

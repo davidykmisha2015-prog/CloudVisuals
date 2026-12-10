@@ -3,13 +3,16 @@ package fun.enoughvisuals.systems.gps;
 import fun.enoughvisuals.Info;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.reflect.TypeToken;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import fun.enoughvisuals.mixins.accessors.GameRendererAccessor;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.SolarIcons;
 import fun.enoughvisuals.utils.sound.EnoughSoundPlayer;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.network.ServerInfo;
 import net.minecraft.client.render.Camera;
 import net.minecraft.scoreboard.ScoreboardDisplaySlot;
 import net.minecraft.text.MutableText;
@@ -23,7 +26,9 @@ import java.io.Reader;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -33,6 +38,7 @@ public final class GpsSystem {
 
     private static final MinecraftClient mc = MinecraftClient.getInstance();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Pattern ANARCHY_PATTERN = Pattern.compile("анархия\\s*[- ]?\\s*(\\d+)?");
 
     private static final GpsSystem INSTANCE = new GpsSystem();
 
@@ -76,12 +82,64 @@ public final class GpsSystem {
         Path file = getSaveFile();
         if (!Files.exists(file)) return;
         try (Reader reader = Files.newBufferedReader(file)) {
-            List<Waypoint> loaded = GSON.fromJson(reader, new TypeToken<List<Waypoint>>(){}.getType());
-            if (loaded != null) {
-                waypoints.clear();
-                waypoints.addAll(loaded);
+            JsonElement parsed = JsonParser.parseReader(reader);
+            if (parsed == null || !parsed.isJsonArray()) return;
+            List<Waypoint> valid = new ArrayList<>();
+            long now = System.currentTimeMillis();
+            for (JsonElement el : parsed.getAsJsonArray()) {
+                if (el == null || !el.isJsonObject()) continue;
+                try {
+                    JsonObject obj = el.getAsJsonObject();
+                    String name = readString(obj, "name");
+                    String scope = readString(obj, "scope");
+                    Double x = readFiniteDouble(obj, "x");
+                    Double y = readFiniteDouble(obj, "y");
+                    Double z = readFiniteDouble(obj, "z");
+                    if (name == null || name.isBlank() || scope == null || scope.isBlank()
+                            || x == null || y == null || z == null) {
+                        continue;
+                    }
+                    boolean isEvent = readBoolean(obj, "isEvent", false);
+                    long createdAt = readLong(obj, "createdAt", now);
+                    Waypoint wp = new Waypoint(name, x, y, z, scope, isEvent);
+                    wp.createdAt = createdAt > 0L ? createdAt : now;
+                    valid.add(wp);
+                } catch (RuntimeException ignored) {
+                }
             }
-        } catch (Exception e) { e.printStackTrace(); }
+            waypoints.clear();
+            waypoints.addAll(valid);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private static String readString(JsonObject obj, String key) {
+        JsonElement el = obj.get(key);
+        return el != null && el.isJsonPrimitive() && el.getAsJsonPrimitive().isString()
+                ? el.getAsString()
+                : null;
+    }
+
+    private static Double readFiniteDouble(JsonObject obj, String key) {
+        JsonElement el = obj.get(key);
+        if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isNumber()) return null;
+        double value = el.getAsDouble();
+        return Double.isFinite(value) ? value : null;
+    }
+
+    private static boolean readBoolean(JsonObject obj, String key, boolean fallback) {
+        JsonElement el = obj.get(key);
+        return el != null && el.isJsonPrimitive() && el.getAsJsonPrimitive().isBoolean()
+                ? el.getAsBoolean()
+                : fallback;
+    }
+
+    private static long readLong(JsonObject obj, String key, long fallback) {
+        JsonElement el = obj.get(key);
+        return el != null && el.isJsonPrimitive() && el.getAsJsonPrimitive().isNumber()
+                ? el.getAsLong()
+                : fallback;
     }
 
     private void save() {
@@ -96,15 +154,16 @@ public final class GpsSystem {
 
     private String getCurrentScope() {
         if (mc.isInSingleplayer()) return "singleplayer";
-        if (mc.getCurrentServerEntry() == null) return "unknown";
-        String ip = mc.getCurrentServerEntry().address.toLowerCase();
+        ServerInfo entry = mc.getCurrentServerEntry();
+        if (entry == null || entry.address == null || entry.address.isBlank()) return "unknown";
+        String ip = entry.address.toLowerCase(Locale.ROOT);
 
         String subServer = "unknown";
         if (mc.world != null && mc.world.getScoreboard() != null) {
             var obj = mc.world.getScoreboard().getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
             if (obj != null && obj.getDisplayName() != null) {
-                String title = obj.getDisplayName().getString().toLowerCase();
-                Matcher m = Pattern.compile("анархия\\s*[- ]?\\s*(\\d+)?").matcher(title);
+                String title = obj.getDisplayName().getString().toLowerCase(Locale.ROOT);
+                Matcher m = ANARCHY_PATTERN.matcher(title);
                 if (m.find()) subServer = "anarchy-" + (m.group(1) != null ? m.group(1) : "unknown");
             }
         }

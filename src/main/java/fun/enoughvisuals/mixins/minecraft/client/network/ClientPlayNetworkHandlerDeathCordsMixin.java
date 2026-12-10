@@ -15,8 +15,9 @@ public class ClientPlayNetworkHandlerDeathCordsMixin {
 
     @Inject(method = "onEntityStatus", at = @At("HEAD"))
     private void enough$onEntityStatus(EntityStatusS2CPacket packet, CallbackInfo ci) {
+        if (packet == null) return;
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null || mc.world == null) return;
+        if (mc == null || !mc.isOnThread() || mc.player == null || mc.world == null) return;
 
         Entity entity = packet.getEntity(mc.world);
         if (entity != mc.player) return;

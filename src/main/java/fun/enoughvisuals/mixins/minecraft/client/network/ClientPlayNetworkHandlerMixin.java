@@ -21,7 +21,7 @@ public class ClientPlayNetworkHandlerMixin {
 
     @Inject(method = "onEntityStatus", at = @At("HEAD"))
     private void enough$captureTotemPop(EntityStatusS2CPacket packet, CallbackInfo ci) {
-        if (packet.getStatus() != TotemTracker.STATUS_USE_TOTEM) {
+        if (packet == null || packet.getStatus() != TotemTracker.STATUS_USE_TOTEM) {
             return;
         }
         TotemTracker tracker = TotemTracker.getInstance();

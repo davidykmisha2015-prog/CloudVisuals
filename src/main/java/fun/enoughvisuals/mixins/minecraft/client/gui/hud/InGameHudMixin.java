@@ -63,7 +63,7 @@ public abstract class InGameHudMixin {
         HudTopInset.beginFrame();
         StencilUtil.resetRenderState();
         GlassUtil.BLUR_OFFSET = CustomTheme.hudBlurLevel();
-        if (CustomTheme.hudBlurEnabled()) {
+        if (CustomTheme.hudBlurEnabled() && (client.options == null || !client.options.hudHidden)) {
             GlassUtil.beginFrame();
         } else {
             GlassUtil.skipFrame();

@@ -3,7 +3,7 @@ package fun.enoughvisuals;
 import fun.enoughvisuals.systems.config.ConfigSystem;
 import fun.enoughvisuals.systems.cosmetic.CosmeticCatalog;
 import fun.enoughvisuals.systems.cosmetic.CosmeticSyncClient;
-import fun.enoughvisuals.systems.cosmetic.CosmeticWorldRenderer;
+import fun.enoughvisuals.utils.render.WorldRenderEngine;
 import fun.enoughvisuals.systems.hud.DragAndDrop;
 import fun.enoughvisuals.systems.modules.api.ModuleManager;
 import fun.enoughvisuals.systems.modules.modules.client.*;
@@ -33,7 +33,6 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientWorldEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.util.Identifier;
@@ -141,19 +140,8 @@ public final class EnoughCore {
 
         manager.init();
 
-        WorldRenderEvents.END_MAIN.register(TargetESP::renderInWorld);
-        WorldRenderEvents.END_MAIN.register(KillEffect::renderInWorld);
-        WorldRenderEvents.END_MAIN.register(FriendMarker::renderInWorld);
-        WorldRenderEvents.END_MAIN.register(CustomHitbox::renderInWorld);
-        WorldRenderEvents.END_MAIN.register(JumpEffect::renderInWorld);
-        WorldRenderEvents.END_MAIN.register(JumpCircle::renderInWorld);
-        WorldRenderEvents.END_MAIN.register(ChinaHat::renderInWorld);
-        WorldRenderEvents.END_MAIN.register(CosmeticWorldRenderer::renderInWorld);
         CosmeticCatalog.initialize();
-        WorldRenderEvents.END_MAIN.register(JumpCube::renderInWorld);
-        WorldRenderEvents.END_MAIN.register(Svetoch::renderInWorld);
-        WorldRenderEvents.END_MAIN.register(Trails::renderInWorld);
-        WorldRenderEvents.END_MAIN.register(fun.enoughvisuals.utils.render.HitRangeCircleRenderer::renderInWorld);
+        WorldRenderEngine.register();
 
         HudRenderCallback.EVENT.register((drawContext, tickCounter) -> {
             ModuleManager.getInstance().onRender(tickCounter.getTickProgress(true));

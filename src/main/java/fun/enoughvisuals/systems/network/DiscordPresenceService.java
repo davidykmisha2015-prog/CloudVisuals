@@ -10,10 +10,13 @@ import org.slf4j.LoggerFactory;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.net.SocketTimeoutException;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.channels.SelectionKey;
+import java.nio.channels.Selector;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -22,11 +25,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -39,6 +42,7 @@ public final class DiscordPresenceService {
     private static final Logger LOGGER = LoggerFactory.getLogger("EnoughVisuals/DiscordRPC");
     private static final long STARTED_AT = System.currentTimeMillis() / 1000L;
     private static final long REPUBLISH_INTERVAL_MS = TimeUnit.MINUTES.toMillis(2);
+    private static final long IO_TIMEOUT_MS = 5_000L;
     private static final DiscordPresenceService INSTANCE = new DiscordPresenceService();
 
     private final AtomicBoolean started = new AtomicBoolean();
@@ -129,8 +133,8 @@ public final class DiscordPresenceService {
 
     public void stop() {
         if (!started.compareAndSet(true, false)) return;
-        scheduler.shutdownNow();
         closePipe();
+        scheduler.shutdownNow();
     }
 
     private void closePipe() {
@@ -173,6 +177,14 @@ public final class DiscordPresenceService {
         void close() throws IOException;
     }
 
+    private static final class WindowsWatchdog {
+        private static final ScheduledExecutorService EXECUTOR = Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "EnoughVisuals-DiscordIPC-Timeout");
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
     private static final class WindowsPipeTransport implements Transport {
         private final String path;
         private final RandomAccessFile file;
@@ -183,18 +195,57 @@ public final class DiscordPresenceService {
         }
 
         @Override public String path() { return path; }
-        @Override public void writeAll(byte[] data) throws IOException { file.write(data); }
-        @Override public void readFully(byte[] dst) throws IOException { file.readFully(dst); }
+
+        @Override
+        public void writeAll(byte[] data) throws IOException {
+            AtomicBoolean timedOut = new AtomicBoolean();
+            ScheduledFuture<?> guard = WindowsWatchdog.EXECUTOR.schedule(() -> {
+                timedOut.set(true);
+                try { file.close(); } catch (IOException ignored) {}
+            }, IO_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            try {
+                file.write(data);
+            } catch (IOException error) {
+                if (timedOut.get()) {
+                    throw new SocketTimeoutException("Discord IPC pipe write timed out");
+                }
+                throw error;
+            } finally {
+                guard.cancel(false);
+            }
+        }
+
+        @Override
+        public void readFully(byte[] dst) throws IOException {
+            AtomicBoolean timedOut = new AtomicBoolean();
+            ScheduledFuture<?> guard = WindowsWatchdog.EXECUTOR.schedule(() -> {
+                timedOut.set(true);
+                try { file.close(); } catch (IOException ignored) {}
+            }, IO_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            try {
+                file.readFully(dst);
+            } catch (IOException error) {
+                if (timedOut.get()) {
+                    throw new SocketTimeoutException("Discord IPC pipe read timed out");
+                }
+                throw error;
+            } finally {
+                guard.cancel(false);
+            }
+        }
+
         @Override public void close() throws IOException { file.close(); }
     }
 
     private static final class UnixSocketTransport implements Transport {
         private final String path;
         private final SocketChannel channel;
+        private final Selector selector;
 
-        private UnixSocketTransport(String path, SocketChannel channel) {
+        private UnixSocketTransport(String path, SocketChannel channel, Selector selector) {
             this.path = path;
             this.channel = channel;
+            this.selector = selector;
         }
 
         @Override public String path() { return path; }
@@ -202,24 +253,60 @@ public final class DiscordPresenceService {
         @Override
         public void writeAll(byte[] data) throws IOException {
             ByteBuffer buf = ByteBuffer.wrap(data);
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(IO_TIMEOUT_MS);
             while (buf.hasRemaining()) {
                 int written = channel.write(buf);
                 if (written < 0) throw new EOFException("Discord IPC socket closed during write");
+                if (written == 0) {
+                    awaitReady(SelectionKey.OP_WRITE, deadline, "Discord IPC socket write timed out");
+                }
             }
         }
 
         @Override
         public void readFully(byte[] dst) throws IOException {
             ByteBuffer buf = ByteBuffer.wrap(dst);
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(IO_TIMEOUT_MS);
             while (buf.hasRemaining()) {
                 int read = channel.read(buf);
                 if (read < 0) throw new EOFException("Discord IPC socket closed during read");
+                if (read == 0) {
+                    awaitReady(SelectionKey.OP_READ, deadline, "Discord IPC socket read timed out");
+                }
+            }
+        }
+
+        private void awaitReady(int ops, long deadlineNanos, String timeoutMessage) throws IOException {
+            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+            if (remainingMs <= 0L) {
+                throw new SocketTimeoutException(timeoutMessage);
+            }
+            SelectionKey key = channel.register(selector, ops);
+            try {
+                int ready = selector.select(remainingMs);
+                selector.selectedKeys().clear();
+                if (ready == 0) {
+                    throw new SocketTimeoutException(timeoutMessage);
+                }
+            } finally {
+                if (key.isValid()) key.interestOps(0);
             }
         }
 
         @Override
         public void close() throws IOException {
-            channel.close();
+            IOException firstError = null;
+            try {
+                selector.close();
+            } catch (IOException error) {
+                firstError = error;
+            }
+            try {
+                channel.close();
+            } catch (IOException error) {
+                if (firstError == null) firstError = error;
+            }
+            if (firstError != null) throw firstError;
         }
     }
 
@@ -265,12 +352,29 @@ public final class DiscordPresenceService {
             for (Path candidate : unixSocketCandidates()) {
                 if (!Files.exists(candidate)) continue;
                 SocketChannel channel = null;
+                Selector selector = null;
                 try {
                     channel = SocketChannel.open(StandardProtocolFamily.UNIX);
-                    channel.connect(UnixDomainSocketAddress.of(candidate));
-                    return handshake(new UnixSocketTransport(candidate.toString(), channel), applicationId);
+                    channel.configureBlocking(false);
+                    selector = Selector.open();
+                    if (!channel.connect(UnixDomainSocketAddress.of(candidate))) {
+                        SelectionKey key = channel.register(selector, SelectionKey.OP_CONNECT);
+                        try {
+                            int ready = selector.select(IO_TIMEOUT_MS);
+                            selector.selectedKeys().clear();
+                            if (ready == 0 || !channel.finishConnect()) {
+                                throw new SocketTimeoutException("Discord IPC connect timed out");
+                            }
+                        } finally {
+                            key.interestOps(0);
+                        }
+                    }
+                    return handshake(new UnixSocketTransport(candidate.toString(), channel, selector), applicationId);
                 } catch (IOException error) {
                     lastError = error;
+                    if (selector != null) {
+                        try { selector.close(); } catch (IOException ignored) {}
+                    }
                     if (channel != null) {
                         try { channel.close(); } catch (IOException ignored) {}
                     }

@@ -1,5 +1,6 @@
 package fun.enoughvisuals.mixins.minecraft.client.render;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import fun.enoughvisuals.systems.modules.modules.visual.WorldTweaks;
@@ -36,24 +37,19 @@ public class FogRendererMixin {
         }
     }
 
-    @Inject(
-            method = "applyFog(Lnet/minecraft/client/render/Camera;ILnet/minecraft/client/render/RenderTickCounter;FLnet/minecraft/client/world/ClientWorld;)Lorg/joml/Vector4f;",
-            at = @At("HEAD")
+    @WrapMethod(
+            method = "applyFog(Lnet/minecraft/client/render/Camera;ILnet/minecraft/client/render/RenderTickCounter;FLnet/minecraft/client/world/ClientWorld;)Lorg/joml/Vector4f;"
     )
-    private void enough$captureFogCamera(Camera camera, int viewDistance, RenderTickCounter tickCounter,
-                                         float skyDarkness, ClientWorld world,
-                                         CallbackInfoReturnable<Vector4f> cir) {
+    private Vector4f enough$wrapApplyFogCamera(Camera camera, int viewDistance, RenderTickCounter tickCounter,
+                                               float skyDarkness, ClientWorld world,
+                                               Operation<Vector4f> original) {
+        Camera previousCamera = enough$activeCamera;
         enough$activeCamera = camera;
-    }
-
-    @Inject(
-            method = "applyFog(Lnet/minecraft/client/render/Camera;ILnet/minecraft/client/render/RenderTickCounter;FLnet/minecraft/client/world/ClientWorld;)Lorg/joml/Vector4f;",
-            at = @At("RETURN")
-    )
-    private void enough$clearFogCamera(Camera camera, int viewDistance, RenderTickCounter tickCounter,
-                                       float skyDarkness, ClientWorld world,
-                                       CallbackInfoReturnable<Vector4f> cir) {
-        enough$activeCamera = null;
+        try {
+            return original.call(camera, viewDistance, tickCounter, skyDarkness, world);
+        } finally {
+            enough$activeCamera = previousCamera;
+        }
     }
 
     @WrapOperation(
