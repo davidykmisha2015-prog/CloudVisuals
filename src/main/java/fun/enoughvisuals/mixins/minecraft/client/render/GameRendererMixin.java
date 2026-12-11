@@ -1,7 +1,6 @@
 package fun.enoughvisuals.mixins.minecraft.client.render;
 
 import fun.enoughvisuals.systems.modules.api.ModuleManager;
-import fun.enoughvisuals.systems.modules.modules.utils.Optimization;
 import fun.enoughvisuals.systems.modules.modules.visual.AspectRatio;
 import fun.enoughvisuals.systems.modules.modules.visual.NoRender;
 import fun.enoughvisuals.systems.modules.modules.visual.Zoom;
@@ -34,11 +33,6 @@ public abstract class GameRendererMixin {
 
     @Shadow
     public abstract float getFarPlaneDistance();
-
-    @Inject(method = "render", at = @At("HEAD"), cancellable = true)
-    private void enough$skipOptimizedFrame(RenderTickCounter tickCounter, boolean tick, CallbackInfo ci) {
-        if (!Optimization.shouldRenderFrame()) ci.cancel();
-    }
 
     @Inject(method = "renderWorld", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/render/GameRenderer;renderHand(FZLorg/joml/Matrix4f;)V"))

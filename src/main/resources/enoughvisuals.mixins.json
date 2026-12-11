@@ -6,7 +6,6 @@
     "mixins":  [
       "minecraft.client.WindowTitleMixin",
       "minecraft.client.KeyInputMixin",
-      "minecraft.client.MinecraftClientRenderMixin",
       "minecraft.client.MinecraftClientPvPSaveMixin",
       "minecraft.client.font.TextRendererNameProtectMixin",
       "minecraft.client.gui.DrawContextNameProtectMixin",

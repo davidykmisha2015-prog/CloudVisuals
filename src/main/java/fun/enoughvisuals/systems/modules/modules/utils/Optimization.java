@@ -19,7 +19,6 @@ import java.util.concurrent.ConcurrentHashMap;
 )
 public final class Optimization extends Module {
     private static final int VANILLA_UNLIMITED_FPS = 260;
-    private static final int FULL_RENDER_BUDGET_FPS = 240;
     private static Optimization instance;
 
     public final BooleanSetting minecraftSettings = add(new BooleanSetting(
@@ -61,7 +60,6 @@ public final class Optimization extends Module {
     private final Map<Thread, Integer> originalWorkerPriorities = new ConcurrentHashMap<>();
     private int tickCounter;
     private int currentParticleCount;
-    private final OptimizationFrameScheduler frameScheduler = new OptimizationFrameScheduler();
 
     public Optimization() {
         instance = this;
@@ -88,14 +86,12 @@ public final class Optimization extends Module {
         captureOriginalOptions();
         applyThreadBoost();
         applyMinecraftSettings();
-        frameScheduler.allowAll();
     }
 
     @Override
     protected void onDisable() {
         restoreOptions();
         restoreThreadPriorities();
-        frameScheduler.allowAll();
     }
 
     @Override
@@ -130,20 +126,6 @@ public final class Optimization extends Module {
     public static boolean forceUnlimitedFps() {
         Optimization optimization = instance;
         return optimization != null && optimization.isEnabled();
-    }
-
-    public static void tickFrame() {
-        Optimization optimization = instance;
-        if (optimization == null || !optimization.isEnabled()) {
-            if (optimization != null) optimization.frameScheduler.allowAll();
-            return;
-        }
-        optimization.frameScheduler.tick(System.nanoTime(), FULL_RENDER_BUDGET_FPS, true);
-    }
-
-    public static boolean shouldRenderFrame() {
-        Optimization optimization = instance;
-        return optimization == null || !optimization.isEnabled() || optimization.frameScheduler.shouldRender();
     }
 
     private void captureOriginalOptions() {
