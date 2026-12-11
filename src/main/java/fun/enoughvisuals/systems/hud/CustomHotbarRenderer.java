@@ -7,6 +7,7 @@ import fun.enoughvisuals.ui.hud.HotbarHud;
 import fun.enoughvisuals.systems.modules.modules.utils.HealingHelper;
 import fun.enoughvisuals.systems.modules.modules.utils.LockSlot;
 import fun.enoughvisuals.systems.modules.modules.visual.MaceIndicator;
+import fun.enoughvisuals.systems.modules.modules.visual.SlotMarker;
 import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import net.minecraft.client.MinecraftClient;
@@ -117,8 +118,9 @@ public final class CustomHotbarRenderer {
                 }
             }
 
-            // Flush while the hotbar transform is still active; later HUD layers must not
-            // inherit queued item/text vertices or our hotbar transform.
+            // Flush queued item icons first so SlotMarker labels render crisply above them.
+            GlBridge.flushGui();
+            SlotMarker.renderCustomHotbar(context, player, baseX, baseY, SLOT, STEP, WIDTH, GAP, selected);
             GlBridge.flushGui();
         } finally {
             context.getMatrices().popMatrix();

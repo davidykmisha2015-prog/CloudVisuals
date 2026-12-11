@@ -135,6 +135,7 @@ public final class EnoughCore {
                 new MaceIndicator(),
                 new NoFluid(),
                 new ShulkerPreview(),
+                new SlotMarker(),
                 new TotemTracker()
         );
 

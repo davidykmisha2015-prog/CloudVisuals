@@ -3,6 +3,7 @@ package fun.enoughvisuals.mixins.minecraft.client.gui.screen;
 import fun.enoughvisuals.systems.modules.modules.utils.LockSlot;
 import fun.enoughvisuals.systems.modules.modules.visual.Cooldowns;
 import fun.enoughvisuals.systems.modules.modules.visual.MouseParticles;
+import fun.enoughvisuals.systems.modules.modules.visual.SlotMarker;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
@@ -26,6 +27,7 @@ public abstract class HandledScreenMixin {
     @Inject(method = "render", at = @At("TAIL"))
     private void enough$renderCooldowns(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         Cooldowns.renderInventoryOverlay(context, delta, (HandledScreen<?>) (Object) this);
+        SlotMarker.renderInventoryOverlay(context, (HandledScreen<?>) (Object) this);
         MouseParticles.renderScreen(context, mouseX, mouseY, delta);
     }
 

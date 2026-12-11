@@ -18,6 +18,7 @@ import fun.enoughvisuals.systems.modules.modules.visual.ItemLight;
 import fun.enoughvisuals.systems.modules.modules.visual.MouseParticles;
 import fun.enoughvisuals.systems.modules.modules.visual.NoRender;
 import fun.enoughvisuals.systems.modules.modules.visual.Prediction;
+import fun.enoughvisuals.systems.modules.modules.visual.SlotMarker;
 import fun.enoughvisuals.utils.render.GlBridge;
 import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.render.ScreenScaleUtil;
@@ -234,6 +235,7 @@ public abstract class InGameHudMixin {
         }
         GpsSystem.getInstance().renderOverlay(ctx, tickProgress);
         Cooldowns.renderHotbarOverlay(ctx, tickProgress);
+        SlotMarker.renderVanillaHotbar(ctx);
         GlBridge.flushGui();
         DragAndDrop.getInstance().renderAll(ctx, tickProgress);
         MouseParticles.renderHud(ctx, tickProgress);
