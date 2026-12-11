@@ -1,5 +1,6 @@
 package fun.enoughvisuals;
 
+import fun.enoughvisuals.systems.binds.BindReadyManager;
 import fun.enoughvisuals.systems.config.ConfigSystem;
 import fun.enoughvisuals.systems.cosmetic.CosmeticCatalog;
 import fun.enoughvisuals.systems.cosmetic.CosmeticSyncClient;
@@ -142,6 +143,7 @@ public final class EnoughCore {
         manager.init();
 
         CosmeticCatalog.initialize();
+        BindReadyManager.getInstance().initialize();
         WorldRenderEngine.register();
 
         HudRenderCallback.EVENT.register((drawContext, tickCounter) -> {

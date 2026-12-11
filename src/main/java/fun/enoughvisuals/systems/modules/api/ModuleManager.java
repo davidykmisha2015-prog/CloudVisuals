@@ -1,5 +1,6 @@
 package fun.enoughvisuals.systems.modules.api;
 
+import fun.enoughvisuals.systems.binds.BindReadyManager;
 import fun.enoughvisuals.systems.modules.Module;
 import fun.enoughvisuals.systems.network.RemoteConfig;
 import fun.enoughvisuals.utils.player.ServerRestrictions;
@@ -123,6 +124,8 @@ public class ModuleManager {
 
     public void onKeyPress(int keyCode) {
         if (keyCode < 0) return;
+        BindReadyManager bindReady = BindReadyManager.getInstance();
+        bindReady.onKeyPress(keyCode);
         for (Module mod : modules) {
             if (isBlocked(mod)) continue;
             try {

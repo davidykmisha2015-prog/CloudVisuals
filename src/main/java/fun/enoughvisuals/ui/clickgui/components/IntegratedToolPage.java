@@ -40,7 +40,8 @@ public final class IntegratedToolPage {
         MACROS(SolarIcons.MACROS, "ui.macros.title", "Макросы"),
         INVENTORIES(SolarIcons.INVENTORY, "ui.inventory_manager.title", "Инвентари"),
         EVENTS(SolarIcons.EVENTS, "ui.client_tools.events.title", "Ивенты"),
-        COSMETICS(SolarIcons.COSMETICS, "ui.client_tools.cosmetics.title", "Косметика");
+        COSMETICS(SolarIcons.COSMETICS, "ui.client_tools.cosmetics.title", "Косметика"),
+        BIND_READY(SolarIcons.BIND, "ui.client_tools.bindready.title", "BindTemplate");
 
         private final String icon;
         private final String languageKey;
@@ -66,6 +67,7 @@ public final class IntegratedToolPage {
                 case INVENTORIES -> "tool:inventory_manager";
                 case EVENTS -> "tool:events";
                 case COSMETICS -> "tool:cosmetics";
+                case BIND_READY -> "tool:bindready";
             };
         }
     }
@@ -73,6 +75,7 @@ public final class IntegratedToolPage {
     private final EnumMap<Type, PageState> states = new EnumMap<>(Type.class);
     private final EventsToolPage eventsPage = new EventsToolPage();
     private final CosmeticsToolPage cosmeticsPage = new CosmeticsToolPage();
+    private final BindReadyToolPage bindReadyPage = new BindReadyToolPage();
     private Type type = Type.CONFIGS;
     private float x;
     private float y;
@@ -138,11 +141,18 @@ public final class IntegratedToolPage {
         if (type == Type.INVENTORIES) InventoryLayoutManager.getInstance().initialize();
         if (type == Type.EVENTS) eventsPage.activate();
         if (type == Type.COSMETICS) cosmeticsPage.activate();
+        if (type == Type.BIND_READY) bindReadyPage.activate();
     }
 
     public void close() {
         focusedInput = null;
         macroBinding = false;
+        bindReadyPage.close();
+    }
+
+    public boolean isListeningForBind() {
+        return (type == Type.MACROS && macroBinding)
+                || (type == Type.BIND_READY && bindReadyPage.isListeningForBind());
     }
 
     public static void invalidateCosmeticPreviewCache() {
@@ -187,6 +197,10 @@ public final class IntegratedToolPage {
         }
         if (type == Type.COSMETICS) {
             cosmeticsPage.render(context, x, y, width, height, scale, mouseX, mouseY, pageAlpha, this.searchQuery);
+            return;
+        }
+        if (type == Type.BIND_READY) {
+            bindReadyPage.render(context, x, y, width, height, scale, mouseX, mouseY, pageAlpha, this.searchQuery);
             return;
         }
 
@@ -547,7 +561,7 @@ public final class IntegratedToolPage {
             case FRIENDS -> ClientLanguage.text("ui.client_tools.friends.editor", "Друг");
             case GPS -> ClientLanguage.text("ui.client_tools.gps.editor", "Метка");
             case MACROS -> ClientLanguage.text("ui.macros.title", "Macros");
-            case INVENTORIES, EVENTS, COSMETICS -> type.title();
+            case INVENTORIES, EVENTS, COSMETICS, BIND_READY -> type.title();
         };
         CustomFontRenderer.drawText(context, heading, cx, cy, 8.1f * s,
                 RenderUtil.withAlpha(MenuScreen.TEXT_WHITE, alpha), FontWeight.SEMIBOLD);
@@ -699,9 +713,13 @@ public final class IntegratedToolPage {
     }
 
     public boolean mouseClicked(float mouseX, float mouseY, int button) {
+        if (type == Type.BIND_READY && bindReadyPage.isListeningForBind()) {
+            return bindReadyPage.mouseClicked(mouseX, mouseY, button);
+        }
         if (!hit(mouseX, mouseY, x, y, width, height)) return false;
         if (type == Type.EVENTS) return eventsPage.mouseClicked(mouseX, mouseY, button);
         if (type == Type.COSMETICS) return cosmeticsPage.mouseClicked(mouseX, mouseY, button);
+        if (type == Type.BIND_READY) return bindReadyPage.mouseClicked(mouseX, mouseY, button);
         if (type == Type.MACROS && macroBinding) {
             state().macroKey = BindKeyUtil.mouseButtonToCode(button);
             macroBinding = false;
@@ -797,6 +815,7 @@ public final class IntegratedToolPage {
     public boolean mouseScrolled(float mouseX, float mouseY, double amount) {
         if (type == Type.EVENTS) return eventsPage.mouseScrolled(mouseX, mouseY, amount);
         if (type == Type.COSMETICS) return cosmeticsPage.mouseScrolled(mouseX, mouseY, amount);
+        if (type == Type.BIND_READY) return bindReadyPage.mouseScrolled(mouseX, mouseY, amount);
         if (!hit(mouseX, mouseY, listX, listY, listW, listH) || listMaxScroll <= 0f) return false;
         listScrollTarget += (float) amount * 20f * scale;
         listScrollTarget = Math.max(-listMaxScroll, Math.min(0f, listScrollTarget));
@@ -812,6 +831,7 @@ public final class IntegratedToolPage {
     }
 
     public boolean keyPressed(int key) {
+        if (type == Type.BIND_READY) return bindReadyPage.keyPressed(key);
         if (type == Type.MACROS && macroBinding) {
             state().macroKey = key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_DELETE
                     || key == GLFW.GLFW_KEY_BACKSPACE ? BindKeyUtil.NONE : key;
@@ -835,6 +855,7 @@ public final class IntegratedToolPage {
     }
 
     public boolean charTyped(char chr) {
+        if (type == Type.BIND_READY) return bindReadyPage.charTyped(chr);
         if (focusedInput == null) return false;
         if (!Character.isISOControl(chr) && focusedInput.value.length() < focusedInput.maxLength) {
             focusedInput.value += chr;
@@ -847,6 +868,7 @@ public final class IntegratedToolPage {
     public void clearFocus() {
         focusedInput = null;
         macroBinding = false;
+        bindReadyPage.clearFocus();
     }
 
     private List<Row> rows() {
@@ -897,7 +919,7 @@ public final class IntegratedToolPage {
             case GPS -> count + " / " + trimScope(GpsSystem.getInstance().currentScopeLabel());
             case MACROS -> String.valueOf(count);
             case INVENTORIES -> ClientLanguage.text("ui.inventory_manager.saved_count", "%d сохранений").formatted(count);
-            case EVENTS, COSMETICS -> String.valueOf(count);
+            case EVENTS, COSMETICS, BIND_READY -> String.valueOf(count);
         };
     }
 
@@ -910,6 +932,7 @@ public final class IntegratedToolPage {
             case INVENTORIES -> ClientLanguage.text("ui.inventory_manager.no_saves", "Сохранений пока нет");
             case EVENTS -> ClientLanguage.text("ui.events.no_events", "Ивентов пока нет");
             case COSMETICS -> ClientLanguage.text("ui.cosmetics.not_found", "Косметика не найдена");
+            case BIND_READY -> ClientLanguage.text("ui.bindready.empty", "Нет групп");
         };
     }
 

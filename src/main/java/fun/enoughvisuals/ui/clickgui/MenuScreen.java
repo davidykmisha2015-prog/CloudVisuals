@@ -86,9 +86,9 @@ public class MenuScreen extends Screen {
     private static final float GAP = 6.5f;
     private static float WINDOW_RADIUS = 10f;
     private static final float NAV_CATEGORY_Y = 50f;
-    private static final float NAV_TOOLS_Y = 139f;
+    private static final float NAV_TOOLS_Y = 137f;
     private static final float NAV_ROW_H = 25f;
-    private static final float NAV_TOOL_ROW_H = 21f;
+    private static final float NAV_TOOL_ROW_H = 19f;
     private static final float LIST_COL_W = 152f;
     private static final float LIST_COL_GAP = 10f;
     private static final float LIST_HEADER_H = 27f;
@@ -587,7 +587,8 @@ public class MenuScreen extends Screen {
                 y + (rowH - 11f * scale) * 0.5f, 11f * scale,
                 RenderUtil.lerpColor(RenderUtil.withAlpha(TEXT_DIM, 0.86f * alpha),
                         RenderUtil.withAlpha(ACCENT_LIGHT, alpha), Math.max(navHover[hoverIndex], active ? 1f : 0f)), iconWeight);
-        CustomFontRenderer.drawText(context, name, windowX + 35f * scale, y + 6.6f * scale,
+        CustomFontRenderer.drawText(context, name, windowX + 35f * scale,
+                centeredTextY(y, rowH, 7.2f * scale, FontWeight.SEMIBOLD),
                 7.2f * scale,
                 RenderUtil.lerpColor(RenderUtil.withAlpha(TEXT_GRAY, 0.85f * alpha),
                         RenderUtil.withAlpha(TEXT_WHITE, alpha), Math.max(navHover[hoverIndex], active ? 1f : 0f)), FontWeight.SEMIBOLD);
@@ -1067,6 +1068,9 @@ public class MenuScreen extends Screen {
             bindingSetting = null;
             EnoughSoundPlayer.playScroll();
             return true;
+        }
+        if (activeTool != null && toolPage.isListeningForBind()) {
+            return toolPage.mouseClicked(mx, my, button);
         }
         if (!canInteract()) return true;
         if (picker != null && !picker.isClosing()) {

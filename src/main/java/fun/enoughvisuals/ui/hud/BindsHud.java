@@ -1,5 +1,6 @@
 package fun.enoughvisuals.ui.hud;
 
+import fun.enoughvisuals.systems.binds.BindReadyManager;
 import fun.enoughvisuals.systems.hud.HudDesign;
 import fun.enoughvisuals.systems.hud.HudElement;
 import fun.enoughvisuals.systems.hud.HudListAnimator;
@@ -47,17 +48,24 @@ public final class BindsHud extends HudElement {
         float u = s / FIGMA_TO_HUD;
         boolean editing = client.currentScreen instanceof ChatScreen;
 
+        BindReadyManager.BindGroup activeTemplate = BindReadyManager.getInstance().activeGroup();
         Map<String, BindLine> next = new LinkedHashMap<>();
+        if (activeTemplate != null) {
+            String keyTxt = activeTemplate.toggleKey != BindKeyUtil.NONE
+                    ? BindKeyUtil.getBindName(activeTemplate.toggleKey)
+                    : "HB";
+            next.put("template:" + activeTemplate.id, new BindLine(activeTemplate.name, keyTxt, activeTemplate.color, true));
+        }
         for (Module module : ModuleManager.getInstance().getModules()) {
             if (module.isEnabled() && module.getKeyBind() != BindKeyUtil.NONE) {
                 next.put(module.getId(), new BindLine(module.getName(),
-                        BindKeyUtil.getBindName(module.getKeyBind())));
+                        BindKeyUtil.getBindName(module.getKeyBind()), 0, false));
             }
         }
         if (next.isEmpty() && editing) {
-            next.put("preview-fthelper", new BindLine("FTHelper", "V"));
-            next.put("preview-sprint", new BindLine("Auto Sprint", "Z"));
-            next.put("preview-swap", new BindLine("Item Swap", "X"));
+            next.put("preview-template", new BindLine("PvP", "F6", 0xFFFB7185, true));
+            next.put("preview-sprint", new BindLine("Auto Sprint", "Z", 0, false));
+            next.put("preview-swap", new BindLine("Item Swap", "X", 0, false));
         }
 
         lines.putAll(next);
@@ -109,28 +117,34 @@ public final class BindsHud extends HudElement {
             ctx.getMatrices().scale(rowScale, rowScale);
             ctx.getMatrices().translate(-(x + w * 0.5f), -centerY);
 
+            int badgeColor = line.hasBadgeColor() ? line.badgeColor() : HudDesign.accent();
             float rightEdge = x + w - 13f * u;
             float textWidth = CustomFontRenderer.getTextWidth(line.key(), 14f * u, FontWeight.MEDIUM);
             float capW = Math.max(22f * u, textWidth + 8f * u);
             float capH = 22f * u;
             float capX = rightEdge - capW;
+            float nameX = x + (line.hasBadgeColor() ? 29f : 20f) * u;
+            if (line.hasBadgeColor()) {
+                RenderUtil.drawCircle(ctx, x + 21f * u, rowY + 10.5f * u, 3.6f * u,
+                        RenderUtil.withAlpha(badgeColor, rowAlpha));
+            }
             String name = CustomFontRenderer.trimToWidth(line.name(),
-                    Math.max(10f * u, capX - (x + 20f * u) - 8f * u),
+                    Math.max(10f * u, capX - nameX - 8f * u),
                     14f * u, FontWeight.MEDIUM);
-            CustomFontRenderer.drawText(ctx, name, x + 20f * u, rowY,
+            CustomFontRenderer.drawText(ctx, name, nameX, rowY,
                     14f * u, RenderUtil.withAlpha(HudDesign.TEXT, rowAlpha), FontWeight.MEDIUM);
 
             RenderUtil.drawRoundedRect(ctx, capX, rowY, capW, capH,
-                    6f * u, RenderUtil.withAlpha(HudDesign.accent(), rowAlpha * 0.20f));
+                    6f * u, RenderUtil.withAlpha(badgeColor, rowAlpha * 0.22f));
             CustomFontRenderer.drawCenteredText(ctx, line.key(), capX + capW * 0.5f,
                     rowY + 2f * u, 14f * u,
-                    RenderUtil.withAlpha(HudDesign.accent(), rowAlpha), FontWeight.MEDIUM);
+                    RenderUtil.withAlpha(badgeColor, rowAlpha), FontWeight.MEDIUM);
             ctx.getMatrices().popMatrix();
         }
         RenderUtil.disableScissor();
     }
 
-    private record BindLine(String name, String key) {
+    private record BindLine(String name, String key, int badgeColor, boolean hasBadgeColor) {
     }
 
     @Override

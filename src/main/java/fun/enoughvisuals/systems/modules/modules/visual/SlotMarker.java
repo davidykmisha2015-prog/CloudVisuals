@@ -1,6 +1,7 @@
 package fun.enoughvisuals.systems.modules.modules.visual;
 
 import fun.enoughvisuals.mixins.accessors.HandledScreenAccessor;
+import fun.enoughvisuals.systems.binds.BindReadyManager;
 import fun.enoughvisuals.systems.hud.CustomHotbarRenderer;
 import fun.enoughvisuals.systems.hud.HudBottomInset;
 import fun.enoughvisuals.systems.hud.HudDesign;
@@ -195,15 +196,18 @@ public final class SlotMarker extends Module {
             y = slotY + 0.5f;
         }
 
+        BindReadyManager.BindGroup activeTemplate = BindReadyManager.getInstance().activeGroup();
+        int accent = activeTemplate != null ? activeTemplate.color : HudDesign.accent();
+
         if (background.get()) {
             int bg = selected && highlightSelected.get()
-                    ? RenderUtil.withAlpha(HudDesign.accent(), 0.28f)
+                    ? RenderUtil.withAlpha(accent, 0.28f)
                     : 0x990A0C12;
             RenderUtil.drawRoundedRect(ctx, x, y, boxW, boxH, Math.min(2.2f, boxH * 0.35f), bg);
         }
 
         int textColor = selected && highlightSelected.get()
-                ? (0xFF000000 | (HudDesign.accent() & 0x00FFFFFF))
+                ? (0xFF000000 | (accent & 0x00FFFFFF))
                 : color.get();
         float tx = x + padX;
         float ty = y + padY;
@@ -247,6 +251,22 @@ public final class SlotMarker extends Module {
     }
 
     private static String formatKeyLabel(KeyBinding binding, String raw) {
+        String formatted = formatRawKey(raw);
+        if (!formatted.isEmpty()) return formatted;
+
+        // Fallback to Minecraft's localized key label (supports non-Latin/OEM keys too).
+        String localized = binding.getBoundKeyLocalizedText() != null
+                ? binding.getBoundKeyLocalizedText().getString().trim()
+                : "";
+        if (localized.isEmpty()) return "";
+        String upper = localized.toUpperCase(Locale.ROOT);
+        return upper.length() <= 4 ? upper : upper.substring(0, 4);
+    }
+
+    public static String formatRawKey(String raw) {
+        if (raw == null || raw.isEmpty() || "key.keyboard.unknown".equals(raw)) {
+            return "";
+        }
         if (raw.startsWith("key.mouse.")) {
             String suffix = raw.substring("key.mouse.".length());
             return switch (suffix) {
@@ -310,13 +330,6 @@ public final class SlotMarker extends Module {
                 return key.toUpperCase(Locale.ROOT);
             }
         }
-
-        // Fallback to Minecraft's localized key label (supports non-Latin/OEM keys too).
-        String localized = binding.getBoundKeyLocalizedText() != null
-                ? binding.getBoundKeyLocalizedText().getString().trim()
-                : "";
-        if (localized.isEmpty()) return "";
-        String upper = localized.toUpperCase(Locale.ROOT);
-        return upper.length() <= 4 ? upper : upper.substring(0, 4);
+        return "";
     }
 }
