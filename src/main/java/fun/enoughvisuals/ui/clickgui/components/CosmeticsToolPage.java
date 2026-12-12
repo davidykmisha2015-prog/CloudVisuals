@@ -5,6 +5,7 @@ import fun.enoughvisuals.systems.cosmetic.CosmeticCatalog.Entry;
 import fun.enoughvisuals.systems.cosmetic.CosmeticCatalog.Slot;
 import fun.enoughvisuals.systems.cosmetic.CosmeticSyncClient;
 import fun.enoughvisuals.systems.cosmetic.CosmeticWorldRenderer;
+import fun.enoughvisuals.systems.hud.HudNotificationCenter;
 import fun.enoughvisuals.ui.clickgui.MenuScreen;
 import fun.enoughvisuals.utils.font.CustomFontRenderer;
 import fun.enoughvisuals.utils.font.CustomFontRenderer.FontWeight;
@@ -14,6 +15,7 @@ import fun.enoughvisuals.utils.render.RenderUtil;
 import fun.enoughvisuals.utils.render.StencilUtil;
 import fun.enoughvisuals.utils.sound.EnoughSoundPlayer;
 import fun.enoughvisuals.utils.system.ClientLanguage;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.util.Util;
 import org.lwjgl.glfw.GLFW;
@@ -51,8 +53,10 @@ final class CosmeticsToolPage {
     private final Map<String, Float> spinAngle = new HashMap<>();
     private static final long START_NANOS = System.nanoTime();
     private Bounds unequipBounds;
+    private Bounds copyHashBounds;
     private Bounds folderBounds;
     private Bounds reloadBounds;
+    private long copyFlashUntilMs;
 
     void activate() {
         CosmeticCatalog.initialize();
@@ -104,7 +108,7 @@ final class CosmeticsToolPage {
             cursorX += tabW + 4.5f * scale;
         }
 
-        // Right-side utility buttons: Reload, Folder, Unequip
+        // Right-side utility buttons: Reload, Folder, Copy Hash, Unequip
         float btnH = 18f * scale;
         float btnY = y + (topH - btnH) * 0.5f;
         float rightX = x + width;
@@ -116,6 +120,12 @@ final class CosmeticsToolPage {
 
         folderBounds = new Bounds(rightX - iconBtnW, btnY, iconBtnW, btnH);
         drawIconButton(ctx, folderBounds, SolarIcons.FOLDER, "btn:folder", mouseX, mouseY, alpha, frame);
+        rightX -= iconBtnW + 4f * scale;
+
+        copyHashBounds = new Bounds(rightX - iconBtnW, btnY, iconBtnW, btnH);
+        boolean copiedFlash = System.currentTimeMillis() < copyFlashUntilMs;
+        drawIconButton(ctx, copyHashBounds, copiedFlash ? SolarIcons.CHECK : SolarIcons.COPY,
+                "btn:copy_hash", mouseX, mouseY, alpha, frame, copiedFlash ? 0xFF7BF1A8 : 0);
         rightX -= iconBtnW + 4f * scale;
 
         Entry equipped = CosmeticCatalog.equipped(activeSlot);
@@ -141,7 +151,7 @@ final class CosmeticsToolPage {
             float syncW = CustomFontRenderer.getTextWidth(syncLabel, syncSize, FontWeight.SEMIBOLD) + 12f * scale;
             float syncX = (unequipBounds != null ? unequipBounds.x : rightX) - syncW - 4f * scale;
             if (syncX > cursorX + 4f * scale) {
-                boolean ok = syncLabel.startsWith("Online");
+                boolean ok = syncLabel.startsWith("Online") || syncLabel.startsWith("GitHub");
                 int pillBg = ok ? 0xFF193529 : MenuScreen.CARD_BG;
                 int pillText = ok ? 0xFF7BF1A8 : MenuScreen.TEXT_DIM;
                 RenderUtil.drawRoundedRect(ctx, syncX, btnY, syncW, btnH, 6.5f * scale,
@@ -275,14 +285,22 @@ final class CosmeticsToolPage {
 
     private void drawIconButton(DrawContext ctx, Bounds b, String icon, String key,
                                 int mouseX, int mouseY, float alpha, float frame) {
+        drawIconButton(ctx, b, icon, key, mouseX, mouseY, alpha, frame, 0);
+    }
+
+    private void drawIconButton(DrawContext ctx, Bounds b, String icon, String key,
+                                int mouseX, int mouseY, float alpha, float frame, int overrideIconColor) {
         boolean hov = b.contains(mouseX, mouseY);
         float h = animateHover(key, hov ? 1f : 0f, frame);
         RenderUtil.drawRoundedRect(ctx, b.x, b.y, b.w, b.h, 6.5f * scale,
                 RenderUtil.withAlpha(RenderUtil.lerpColor(MenuScreen.CARD_BG, MenuScreen.CARD_HOVER, h), 0.90f * alpha));
         float iconSize = 9.0f * scale;
         float iy = b.y + (b.h - CustomFontRenderer.getTextHeight(iconSize, FontWeight.SOLAR_ICONS)) * 0.5f;
+        int iconColor = overrideIconColor != 0
+                ? overrideIconColor
+                : RenderUtil.lerpColor(MenuScreen.TEXT_DIM, MenuScreen.ACCENT_LIGHT, h);
         CustomFontRenderer.drawCenteredText(ctx, icon, b.x + b.w * 0.5f, iy, iconSize,
-                RenderUtil.withAlpha(RenderUtil.lerpColor(MenuScreen.TEXT_DIM, MenuScreen.ACCENT_LIGHT, h), alpha),
+                RenderUtil.withAlpha(iconColor, alpha),
                 FontWeight.SOLAR_ICONS);
     }
 
@@ -304,6 +322,23 @@ final class CosmeticsToolPage {
             EnoughSoundPlayer.playScroll();
             return true;
         }
+        if (copyHashBounds != null && copyHashBounds.contains(mx, my)) {
+            CosmeticSyncClient.LocalHashSnippet snippet = CosmeticSyncClient.buildLocalHashedSnippet();
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (snippet != null && mc != null && mc.keyboard != null) {
+                mc.keyboard.setClipboard(snippet.jsonEntry());
+                copyFlashUntilMs = System.currentTimeMillis() + 1500L;
+                HudNotificationCenter.info(
+                        ClientLanguage.text("ui.cosmetics.copy_entry_ok", "Скопирована хеш-запись: ") + snippet.hash()
+                );
+            } else {
+                HudNotificationCenter.warning(
+                        ClientLanguage.text("ui.cosmetics.copy_entry_fail", "Не удалось получить ник игрока")
+                );
+            }
+            EnoughSoundPlayer.playScroll();
+            return true;
+        }
         if (folderBounds != null && folderBounds.contains(mx, my)) {
             Path dir = CosmeticCatalog.ensureCustomCosmeticsDir();
             if (dir != null) {
@@ -314,6 +349,7 @@ final class CosmeticsToolPage {
         }
         if (reloadBounds != null && reloadBounds.contains(mx, my)) {
             CosmeticCatalog.reload();
+            CosmeticSyncClient.refreshNow();
             EnoughSoundPlayer.playScroll();
             return true;
         }
