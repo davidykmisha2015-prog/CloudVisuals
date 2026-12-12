@@ -14,6 +14,7 @@ import fun.enoughvisuals.utils.render.blur.GlassUtil;
 public class CustomTheme extends Module {
     private static final int LEGACY_PURPLE_ACCENT = 0xFF927BE0;
     private static final int PREVIOUS_DEFAULT_ACCENT = 0xFF6F73E1;
+    private static final int PREVIOUS_CLOUD_ACCENT = 0xFF7F94DD;
     private static final float DEFAULT_HUD_BLUR = 1.5f;
     private static final float DEFAULT_CLICK_GUI_BLUR = 1.5f;
     private static final float DEFAULT_HUD_OPACITY = 0.90f;
@@ -77,7 +78,9 @@ public class CustomTheme extends Module {
     public void onTick() {
         if (!isEnabled()) enableSilent();
         if (!menu.get()) menu.set(true);
-        if (accent.get() == LEGACY_PURPLE_ACCENT || accent.get() == PREVIOUS_DEFAULT_ACCENT) {
+        if (accent.get() == LEGACY_PURPLE_ACCENT
+                || accent.get() == PREVIOUS_DEFAULT_ACCENT
+                || accent.get() == PREVIOUS_CLOUD_ACCENT) {
             accent.set(MenuScreen.DEFAULT_ACCENT);
         }
         MenuScreen.syncTheme();

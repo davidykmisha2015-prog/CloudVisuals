@@ -96,7 +96,7 @@ public final class MenuBackgroundPreviewCache {
         if (url == null || url.isBlank()) return null;
 
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(20)).header("User-Agent", "CloudVisuals").GET().build();
+                .timeout(Duration.ofSeconds(20)).header("User-Agent", "AzureClient").GET().build();
         HttpResponse<InputStream> response = HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
         if (response.statusCode() / 100 != 2) {
             try (InputStream ignored = response.body()) {}

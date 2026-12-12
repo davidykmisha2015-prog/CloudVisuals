@@ -80,8 +80,8 @@ processResources {
         expand "version": project.version,
                 "minecraft_version": project.minecraft_version,
                 "loader_version": project.loader_version,
-                "mod_name": "CloudVisuals",
-                "mod_description": "CloudVisuals - ${project.minecraft_version}"
+                "mod_name": "AzureClient",
+                "mod_description": "AzureClient - ${project.minecraft_version}"
     }
 }
 

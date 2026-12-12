@@ -47,9 +47,9 @@ import java.util.Map;
 import java.util.Set;
 
 public class MenuScreen extends Screen {
-    public static final int DEFAULT_ACCENT = 0xFF7F94DD;
+    public static final int DEFAULT_ACCENT = 0xFF38BDF8;
     public static int ACCENT = DEFAULT_ACCENT;
-    public static int ACCENT_LIGHT = 0xFF9699F0;
+    public static int ACCENT_LIGHT = 0xFF7DD3FC;
     public static final int TEXT_WHITE = 0xFFF4F1FA;
     public static final int TEXT_GRAY = 0xFFB9B3C7;
     public static final int TEXT_DIM = 0xFF7D778A;

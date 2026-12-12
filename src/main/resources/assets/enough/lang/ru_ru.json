@@ -44,13 +44,13 @@
   "modules.gps.name": "Waypoints",
   "modules.gps.description": "GUI для GPS-меток",
   "modules.globals.name": "Globals",
-  "modules.globals.description": "Показывает пользователей CloudVisuals в неймтегах и чате",
+  "modules.globals.description": "Показывает пользователей AzureClient в неймтегах и чате",
   "modules.hud.name": "HUD",
   "modules.hud.description": "Управляет элементами HUD",
   "modules.hit_particles.name": "Hit Particles",
   "modules.hit_particles.description": "Партиклы при ударе",
   "modules.cosmetic_sync.name": "CosmeticSync",
-  "modules.cosmetic_sync.description": "Синхронизирует 3D-косметику с другими игроками CloudVisuals",
+  "modules.cosmetic_sync.description": "Синхронизирует 3D-косметику с другими игроками AzureClient",
   "settings.cosmetic_sync.server_url.name": "Сервер",
   "settings.cosmetic_sync.server_url.description": "Адрес сервера синхронизации косметики",
   "settings.cosmetic_sync.room.name": "Комната",
@@ -1487,5 +1487,5 @@
   "settings.discord_rpc.large_image_key.placeholder": "icon",
   "settings.discord_rpc.large_image_text.name": "Подпись иконки",
   "settings.discord_rpc.large_image_text.description": "Текст при наведении на иконку",
-  "settings.discord_rpc.large_image_text.placeholder": "CloudVisuals 1.21.11"
+  "settings.discord_rpc.large_image_text.placeholder": "AzureClient 1.21.11"
 }

@@ -44,13 +44,13 @@
   "modules.gps.name": "Waypoints",
   "modules.gps.description": "GPS waypoint GUI",
   "modules.globals.name": "Globals",
-  "modules.globals.description": "Shows CloudVisuals users in nametags and chat",
+  "modules.globals.description": "Shows AzureClient users in nametags and chat",
   "modules.hud.name": "HUD",
   "modules.hud.description": "Controls HUD elements from module settings",
   "modules.hit_particles.name": "Hit Particles",
   "modules.hit_particles.description": "Particles on hit",
   "modules.cosmetic_sync.name": "CosmeticSync",
-  "modules.cosmetic_sync.description": "Syncs 3D cosmetics with other CloudVisuals players",
+  "modules.cosmetic_sync.description": "Syncs 3D cosmetics with other AzureClient players",
   "settings.cosmetic_sync.server_url.name": "Server",
   "settings.cosmetic_sync.server_url.description": "Cosmetic sync server address",
   "settings.cosmetic_sync.room.name": "Room",
@@ -1482,5 +1482,5 @@
   "settings.discord_rpc.large_image_key.placeholder": "icon",
   "settings.discord_rpc.large_image_text.name": "Image tooltip",
   "settings.discord_rpc.large_image_text.description": "Hover text for the large image",
-  "settings.discord_rpc.large_image_text.placeholder": "CloudVisuals 1.21.11"
+  "settings.discord_rpc.large_image_text.placeholder": "AzureClient 1.21.11"
 }

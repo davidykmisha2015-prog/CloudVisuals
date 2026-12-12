@@ -9,7 +9,7 @@ import fun.enoughvisuals.systems.modules.settings.StringSetting;
 @Register(
         name = "CosmeticSync",
         id = "cosmetic_sync",
-        description = "Синхронизирует 3D-косметику с другими игроками CloudVisuals",
+        description = "Синхронизирует 3D-косметику с другими игроками AzureClient",
         category = Category.CLIENT
 )
 public final class CosmeticSync extends Module {

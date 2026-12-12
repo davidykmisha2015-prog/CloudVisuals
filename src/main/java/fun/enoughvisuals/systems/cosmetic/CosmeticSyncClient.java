@@ -46,7 +46,7 @@ public final class CosmeticSyncClient {
             .build();
 
     private static final ScheduledExecutorService EXECUTOR = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "CloudVisuals-CosmeticSync");
+        Thread t = new Thread(r, "AzureClient-CosmeticSync");
         t.setDaemon(true);
         return t;
     });

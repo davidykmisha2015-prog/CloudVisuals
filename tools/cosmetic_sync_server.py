@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CloudVisuals — легкий сервер синхронізації 3D-косметики (без зовнішніх залежностей).
+AzureClient — легкий сервер синхронізації 3D-косметики (без зовнішніх залежностей).
 
 Запуск:
     python3 tools/cosmetic_sync_server.py
@@ -125,7 +125,7 @@ class SyncHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="CloudVisuals Cosmetic Sync Server")
+    parser = argparse.ArgumentParser(description="AzureClient Cosmetic Sync Server")
     parser.add_argument("--host", default="0.0.0.0", help="Bind host (default: 0.0.0.0)")
     parser.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
     args = parser.parse_args()

@@ -32,7 +32,7 @@ import java.util.List;
 public final class CustomMainMenuScreen extends Screen {
     private static final int WHITE = 0xFFFFFFFF;
     private static final int SUBTITLE = 0xFFB195E1;
-    private static final String BRAND_NAME = "CloudVisuals";
+    private static final String BRAND_NAME = "AzureClient";
     private static final String LOGO_GLYPH = "\uF002";
 
     private final MainMenuAnimation animation = new MainMenuAnimation();

@@ -51,7 +51,7 @@ public final class DiscordRPC extends Module {
     ));
     public final StringSetting largeImageText = add(new StringSetting(
             "Подпись иконки", "large_image_text", "Текст при наведении на иконку",
-            "", 120, "CloudVisuals 1.21.11"
+            "", 120, "AzureClient 1.21.11"
     ));
 
     private volatile String cachedServerLabel = "В главном меню";
@@ -127,7 +127,7 @@ public final class DiscordRPC extends Module {
             if (showUsername.get() && cachedUsername != null && !cachedUsername.isBlank()) {
                 state = "Ник: " + cachedUsername + " · 1.21.11";
             } else {
-                state = "CloudVisuals " + Info.VERSION + " · MC 1.21.11";
+                state = "AzureClient " + Info.VERSION + " · MC 1.21.11";
             }
         }
 
@@ -135,7 +135,7 @@ public final class DiscordRPC extends Module {
         if (imgKey.isEmpty()) imgKey = "icon";
 
         String imgText = largeImageText.get().trim();
-        if (imgText.isEmpty()) imgText = "CloudVisuals " + Info.VERSION + " (1.21.11)";
+        if (imgText.isEmpty()) imgText = "AzureClient " + Info.VERSION + " (1.21.11)";
 
         return new DiscordPresenceService.PresenceSnapshot(
                 true,

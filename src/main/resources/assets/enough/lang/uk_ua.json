@@ -44,13 +44,13 @@
   "modules.gps.name": "Waypoints",
   "modules.gps.description": "GUI для GPS-міток",
   "modules.globals.name": "Globals",
-  "modules.globals.description": "Показує користувачів CloudVisuals в неймтегах та чаті",
+  "modules.globals.description": "Показує користувачів AzureClient в неймтегах та чаті",
   "modules.hud.name": "HUD",
   "modules.hud.description": "Керує елементами HUD через налаштування модуля",
   "modules.hit_particles.name": "Hit Particles",
   "modules.hit_particles.description": "Партикли при ударі",
   "modules.cosmetic_sync.name": "CosmeticSync",
-  "modules.cosmetic_sync.description": "Синхронізує 3D-косметику з іншими гравцями CloudVisuals",
+  "modules.cosmetic_sync.description": "Синхронізує 3D-косметику з іншими гравцями AzureClient",
   "settings.cosmetic_sync.server_url.name": "Сервер",
   "settings.cosmetic_sync.server_url.description": "Адреса сервера синхронізації косметики",
   "settings.cosmetic_sync.room.name": "Кімната",
@@ -1512,5 +1512,5 @@
   "settings.discord_rpc.large_image_key.placeholder": "icon",
   "settings.discord_rpc.large_image_text.name": "Підпис іконки",
   "settings.discord_rpc.large_image_text.description": "Текст при наведенні на іконку",
-  "settings.discord_rpc.large_image_text.placeholder": "CloudVisuals 1.21.11"
+  "settings.discord_rpc.large_image_text.placeholder": "AzureClient 1.21.11"
 }
